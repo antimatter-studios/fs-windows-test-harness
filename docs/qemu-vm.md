@@ -46,7 +46,8 @@ a TPM are not configured: IoT Enterprise LTSC does not require them.
 `boot-installer` types `bootx64.efi`. The NUMA memory-policy launcher below is
 ARM64-only and is not used on x86_64.
 
-Measured x64 install and run times are not recorded yet.
+Measured on the Ryzen (4 vCPU, 4 GiB): setup 27 minutes, provisioning 42 s, a throwaway `run` boots in 17-30 s
+([validation](validation/github-runner-ryzen-2026-11-29/README.md)).
 
 macOS's `/usr/bin/python3` is 3.9 and is refused by name: run the commands
 with Homebrew's `python3` (put `$(brew --prefix)/bin` first on `PATH`). No
@@ -161,6 +162,13 @@ not install every consumer's build dependencies: provision its Rust toolchain,
 compiler and helper programs according to that consumer's setup instructions,
 then shut down with `down --save` so they become part of the reset point.
 A plain `down` discards them.
+Provisioning turns off Windows Update (`Disable-AutomaticUpdates` in
+`finish.ps1`): it points the update policy at a nonexistent server and
+disables the update services, because updates in a throwaway copy are
+downloaded again every run and rebooted copies mid-job. Update a base
+deliberately: `up`, remove the `WindowsUpdate` policy key and enable
+`wuauserv`, install updates and reboot as needed, re-run
+`Disable-AutomaticUpdates`, then `down --save`.
 IoT evaluation media may lack `winget`; verify that prerequisite before using
 a consumer's winget-based installer.
 

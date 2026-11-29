@@ -9,6 +9,33 @@ function Set-LocalTestExecutionPolicy {
     Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force
 }
 
+function Disable-AutomaticUpdates {
+    # Every run boots a throwaway copy of this base. Windows Update in a copy
+    # downloads the same updates again and reboots when it likes: on
+    # 2026-11-29 it rebooted copies four and seven minutes in, killing
+    # GitHub jobs. Disabled services alone did not stop it (the update
+    # orchestrator restarts wuauserv), so the policy also points Windows
+    # Update at a server that does not exist. The base is updated
+    # deliberately instead (docs/qemu-vm.md).
+    $wu = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+    $au = "$wu\AU"
+    $store = 'HKLM:\SOFTWARE\Policies\Microsoft\WindowsStore'
+    foreach ($key in $wu, $au, $store) { New-Item -Path $key -Force | Out-Null }
+    foreach ($name in 'WUServer', 'WUStatusServer') {
+        Set-ItemProperty -Path $wu -Name $name -Value 'http://127.0.0.1:9'
+    }
+    Set-ItemProperty -Path $wu -Name DoNotConnectToWindowsUpdateInternetLocations -Value 1 -Type DWord
+    Set-ItemProperty -Path $wu -Name DisableWindowsUpdateAccess -Value 1 -Type DWord
+    Set-ItemProperty -Path $au -Name UseWUServer -Value 1 -Type DWord
+    Set-ItemProperty -Path $au -Name NoAutoUpdate -Value 1 -Type DWord
+    Set-ItemProperty -Path $au -Name NoAutoRebootWithLoggedOnUsers -Value 1 -Type DWord
+    Set-ItemProperty -Path $store -Name AutoDownload -Value 2 -Type DWord
+    foreach ($name in 'wuauserv', 'UsoSvc') {
+        Stop-Service -Name $name -Force -ErrorAction SilentlyContinue
+        Set-Service -Name $name -StartupType Disabled
+    }
+}
+
 $logDir = 'C:\fswth-bootstrap'
 Start-Transcript -Path "$logDir\finish-provision.log" -Append
 try {
@@ -34,6 +61,7 @@ try {
     if ($install.ExitCode -notin 0,3010) { throw "WinFsp install failed: $($install.ExitCode)" }
     $memfs = 'C:\Program Files (x86)\WinFsp\bin\memfs-a64.exe'
     Get-Item -LiteralPath $memfs | Select-Object FullName,Length
+    Disable-AutomaticUpdates
     & powercfg.exe /change standby-timeout-ac 0
     if ($LASTEXITCODE -ne 0) { throw 'Could not disable AC idle sleep for the test VM' }
     'complete' | Set-Content "$logDir\complete.txt"
