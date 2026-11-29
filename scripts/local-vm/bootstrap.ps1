@@ -9,9 +9,13 @@ try {
     if ($LASTEXITCODE -notin 0, 3010) { throw "Network driver install failed: $LASTEXITCODE" }
 
     $sshRoot = 'C:\Program Files\OpenSSH'
-    Expand-Archive -LiteralPath "$seed\OpenSSH-ARM64.zip" -DestinationPath $logDir -Force
+    # The seed carries one OpenSSH build, the guest architecture's
+    # (OpenSSH-ARM64.zip or OpenSSH-Win64.zip); its folder has the zip's name.
+    $sshZip = @(Get-ChildItem -LiteralPath $seed -Filter 'OpenSSH-*.zip')
+    if ($sshZip.Count -ne 1) { throw "Expected one OpenSSH zip on the seed, found $($sshZip.Count)" }
+    Expand-Archive -LiteralPath $sshZip[0].FullName -DestinationPath $logDir -Force
     New-Item -ItemType Directory -Path $sshRoot -Force | Out-Null
-    Copy-Item "$logDir\OpenSSH-ARM64\*" $sshRoot -Recurse -Force
+    Copy-Item "$logDir\$($sshZip[0].BaseName)\*" $sshRoot -Recurse -Force
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$sshRoot\install-sshd.ps1"
     if ($LASTEXITCODE -ne 0) { throw "OpenSSH service install failed: $LASTEXITCODE" }
     $configDir = 'C:\ProgramData\ssh'
