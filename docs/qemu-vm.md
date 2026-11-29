@@ -107,6 +107,26 @@ ISO; the manifest explains the refreshed ISO hash's provenance. The pinned
 OpenSSH ARM64 package is Microsoft's `10.0.0.0p2-Preview` release. WinFsp's MSI
 signature is checked inside Windows before installation.
 
+## Shared media cache
+
+`prepare` looks for each pinned download in three places: the state's
+`media` folder (or `--media-dir`), then a shared S3 bucket, then the original
+HTTPS source. A file fetched from the source is uploaded to the bucket, so each
+file crosses the internet once for every host that uses the bucket. Every file
+from the bucket is checked against its pinned size and SHA-256 like any
+download; a copy that fails is reported and replaced from the source, never
+used. A miss, an unreachable bucket or a failed upload only costs the
+download.
+
+The bucket is `fswth-media` on the Ryzen's private Garage (declared in
+homelab-server). Its read-write key is in `~/.config/garage/fswth-media.env`
+as `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL` and
+`AWS_REGION`; `FSWTH_MEDIA_BUCKET` (or `GARAGE_BUCKET`, as homelab-server writes it) there names the bucket. Without that
+file there is no cache. `FSWTH_MEDIA_CACHE=/path/to/other.env` selects another
+file and `FSWTH_MEDIA_CACHE=off` turns the cache off. Objects are
+`<sha256>/<file name>`, path-style, signed by curl (`--aws-sigv4`); the key
+reaches curl on standard input, not on its command line.
+
 ## Prepare and install
 
 Run from the harness checkout:

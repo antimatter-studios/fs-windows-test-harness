@@ -284,8 +284,98 @@ def verify(path, spec):
     return sha256(path) == spec["sha256"]
 
 
+# Optional shared download cache: an S3 bucket (the Ryzen's private Garage),
+# read before the original source and filled after it. FSWTH_MEDIA_CACHE names
+# another env file, or "off". Objects are keyed by SHA-256, and everything read
+# from the cache is verified like a download, so a bad object is never used.
+MEDIA_CACHE_ENV = Path.home() / ".config/garage/fswth-media.env"
+MEDIA_BUCKET = "fswth-media"
+
+
+def media_cache():
+    setting = os.environ.get("FSWTH_MEDIA_CACHE", "")
+    if setting == "off":
+        return None
+    path = Path(setting).expanduser() if setting else MEDIA_CACHE_ENV
+    if not path.is_file():
+        return None
+    values = {}
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.removeprefix("export ").split("=", 1)
+        values[key.strip()] = value.strip().strip("'\"")
+    missing = [
+        name
+        for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_ENDPOINT_URL")
+        if not values.get(name)
+    ]
+    if missing:
+        raise RuntimeError(f"Media cache {path} lacks {', '.join(missing)}")
+    for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION"):
+        if any(c in values.get(name, "") for c in '"\\:\n'):
+            raise RuntimeError(f"Media cache {path}: {name} has an unsupported character")
+    return {
+        "key": values["AWS_ACCESS_KEY_ID"],
+        "secret": values["AWS_SECRET_ACCESS_KEY"],
+        "endpoint": values["AWS_ENDPOINT_URL"].rstrip("/"),
+        "region": values.get("AWS_REGION") or "garage",
+        "bucket": values.get("FSWTH_MEDIA_BUCKET") or values.get("GARAGE_BUCKET") or MEDIA_BUCKET,
+    }
+
+
+def cache_transfer(cache, name, spec, args):
+    """One signed S3 request (path-style). The key reaches curl on stdin,
+    never on the command line."""
+    config = (
+        f'user = "{cache["key"]}:{cache["secret"]}"\n'
+        f'aws-sigv4 = "aws:amz:{cache["region"]}:s3"\n'
+    )
+    url = f'{cache["endpoint"]}/{cache["bucket"]}/{spec["sha256"]}/{name}'
+    return run(
+        [tool("curl"), "--fail", "--silent", "--show-error", "--config", "-", *args, url],
+        input=config.encode(),
+        capture_output=True,
+        timeout=5500,
+    )
+
+
+def from_cache(cache, name, spec, part):
+    try:
+        cache_transfer(cache, name, spec, ["--output", part])
+    except subprocess.CalledProcessError as exc:
+        # curl exits 22 for an HTTP error; 404 is an ordinary miss.
+        if exc.returncode != 22 or b" 404" not in (exc.stderr or b""):
+            print(f"Media cache unavailable for {name}: {(exc.stderr or b'').decode().strip()}",
+                  file=sys.stderr, flush=True)
+        part.unlink(missing_ok=True)
+        return False
+    except subprocess.TimeoutExpired:
+        print(f"Media cache timed out for {name}", file=sys.stderr, flush=True)
+        part.unlink(missing_ok=True)
+        return False
+    if verify(part, spec):
+        return True
+    print(f"Media cache copy of {name} fails its pinned hash/size; not used",
+          file=sys.stderr, flush=True)
+    part.unlink(missing_ok=True)
+    return False
+
+
+def to_cache(cache, name, spec, path):
+    try:
+        cache_transfer(cache, name, spec, ["--upload-file", path])
+        print(f"Cached {name} in the media cache", flush=True)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        detail = getattr(exc, "stderr", b"") or b""
+        print(f"Could not store {name} in the media cache: {detail.decode().strip()}",
+              file=sys.stderr, flush=True)
+
+
 def fetch(media, manifest):
     private_dir(media)
+    cache = media_cache()
     for name, spec in manifest.items():
         dest = media / name
         if dest.exists():
@@ -293,35 +383,42 @@ def fetch(media, manifest):
                 raise RuntimeError(
                     f"Cached media does not match pinned hash/size: {dest}"
                 )
-        else:
-            part = dest.with_suffix(dest.suffix + ".part")
-            print(f"Downloading {name}", flush=True)
-            run(
-                [
-                    tool("curl"),
-                    "--fail",
-                    "--location",
-                    "--silent",
-                    "--show-error",
-                    "--retry",
-                    "2",
-                    "--connect-timeout",
-                    "20",
-                    "--max-time",
-                    "1800",
-                    "--proto",
-                    "=https",
-                    "--proto-redir",
-                    "=https",
-                    "--output",
-                    part,
-                    spec["url"],
-                ],
-                timeout=5500,
-            )
-            if not verify(part, spec):
-                raise RuntimeError(f"Download hash/size mismatch: {part}; not used")
+            print(f"Verified {name}", flush=True)
+            continue
+        part = dest.with_suffix(dest.suffix + ".part")
+        if cache is not None and from_cache(cache, name, spec, part):
             part.replace(dest)
+            print(f"Verified {name} (from the media cache)", flush=True)
+            continue
+        print(f"Downloading {name}", flush=True)
+        run(
+            [
+                tool("curl"),
+                "--fail",
+                "--location",
+                "--silent",
+                "--show-error",
+                "--retry",
+                "2",
+                "--connect-timeout",
+                "20",
+                "--max-time",
+                "1800",
+                "--proto",
+                "=https",
+                "--proto-redir",
+                "=https",
+                "--output",
+                part,
+                spec["url"],
+            ],
+            timeout=5500,
+        )
+        if not verify(part, spec):
+            raise RuntimeError(f"Download hash/size mismatch: {part}; not used")
+        if cache is not None:
+            to_cache(cache, name, spec, part)
+        part.replace(dest)
         print(f"Verified {name}", flush=True)
 
 
