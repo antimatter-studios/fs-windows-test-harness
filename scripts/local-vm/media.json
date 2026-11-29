@@ -1,9 +1,17 @@
 {
   "windows11-iot-arm64-eval.iso": {
+    "arch": "arm64",
     "bytes": 5042194432,
     "sha256": "3dcdba9c9c0aa0430d4332b60c9afcb3cd613d648a49cbba2d4ef7b5978f32e8",
     "url": "https://go.microsoft.com/fwlink/?clcid=0x409&country=us&culture=en-us&linkid=2269595",
     "provenance": "Downloaded directly from Microsoft over HTTPS; matches the firsthand download hash reported in Microsoft Q&A 2181328. Published Microsoft hash PDF is for the earlier release and does not match this refresh."
+  },
+  "windows11-iot-x64-eval.iso": {
+    "arch": "x64",
+    "bytes": 5060020224,
+    "sha256": "2cee70bd183df42b92a2e0da08cc2bb7a2a9ce3a3841955a012c0f77aeb3cb29",
+    "url": "https://software-static.download.prss.microsoft.com/dbazure/998969d5-f34g-4e03-ac9d-1f9786c66749/26100.1742.240906-0331.ge_release_svc_refresh_CLIENT_IOT_LTSC_EVAL_x64FRE_en-us.iso",
+    "provenance": "Downloaded directly from Microsoft over HTTPS on 2026-11-29, from the same download directory the ARM64 fwlink redirects to (the x64 file beside it). Like the ARM64 refresh, it does not match the earlier release's hash in Microsoft's published hash PDF (8ABF91C9...C195)."
   },
   "virtio-win.iso": {
     "sha256": "303f7ae40dad495d6ae474fdc571df58958a4dbc5c37a522d80f9a203867949d",
@@ -16,8 +24,15 @@
     "url": "https://github.com/winfsp/winfsp/releases/download/v2.1/winfsp-2.1.25156.msi"
   },
   "OpenSSH-ARM64.zip": {
+    "arch": "arm64",
     "sha256": "698c6aec31c1dd0fb996206e8741f4531a97355686b5431ef347d531b07fcd42",
     "bytes": 5026201,
     "url": "https://github.com/PowerShell/Win32-OpenSSH/releases/download/10.0.0.0p2-Preview/OpenSSH-ARM64.zip"
+  },
+  "OpenSSH-Win64.zip": {
+    "arch": "x64",
+    "sha256": "23f50f3458c4c5d0b12217c6a5ddfde0137210a30fa870e98b29827f7b43aba5",
+    "bytes": 5704583,
+    "url": "https://github.com/PowerShell/Win32-OpenSSH/releases/download/10.0.0.0p2-Preview/OpenSSH-Win64.zip"
   }
 }

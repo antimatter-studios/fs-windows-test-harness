@@ -1,9 +1,12 @@
-# Persistent Windows ARM64 VM with QEMU
+# Persistent Windows VM with QEMU
 
-One setup for two hosts: Linux ARM64 with KVM (including Raspberry Pi 5) and
-Apple Silicon macOS with Hypervisor.framework (HVF). Both use the same tools,
-commands, media, state layout, guest and SSH transport; the accelerator is the
-only per-host difference, chosen automatically. The scenario runner, recipes,
+One setup for three hosts: Linux ARM64 with KVM (including Raspberry Pi 5),
+Apple Silicon macOS with Hypervisor.framework (HVF), and Linux x86_64 with
+KVM. All use the same tools, commands, state layout and SSH transport. The
+guest's architecture follows the host's: ARM64 hosts run the ARM64 guest,
+x86_64 hosts the x64 one, so no host ever emulates a foreign CPU (an ARM64
+guest on x86_64 would run under TCG, roughly ten times slower). The
+architecture and the accelerator are chosen automatically. The scenario runner, recipes,
 Windows operations, assertions and CI Windows runner remain the existing
 harness. This is a guest provider: prepare once, start when needed, run many
 matrices, and shut down explicitly. Tests do not reboot the VM. Every start
@@ -14,7 +17,7 @@ alternative.
 
 ## Prerequisites
 
-Every host needs Python 3.11+, QEMU with `qemu-img`, ARM UEFI firmware, an
+Every host needs Python 3.11+, QEMU with `qemu-img`, UEFI firmware (AAVMF on ARM64, OVMF on x86_64), an
 OpenSSH client, curl and `bsdtar` (libarchive, which both extracts the VirtIO
 driver and writes the seed ISO). Only the install command differs:
 
@@ -22,6 +25,28 @@ driver and writes the seed ISO). Only the install command differs:
 |---|---|---|
 | Debian / Raspberry Pi OS, ARM64 | KVM: read/write access to `/dev/kvm` | `sudo apt install qemu-system-arm qemu-utils qemu-efi-aarch64 openssh-client curl libarchive-tools python3` |
 | macOS, Apple Silicon | HVF: `sysctl kern.hv_support` is 1 | `brew install qemu python` (`bsdtar`, curl and ssh ship with macOS) |
+| Debian / Ubuntu, x86_64 | KVM: read/write access to `/dev/kvm` | `sudo apt install qemu-system-x86 qemu-utils ovmf openssh-client curl libarchive-tools python3` |
+
+### x86_64 hosts
+
+The x64 guest is the same Windows 11 IoT Enterprise LTSC 2024 evaluation,
+build 26100.1742, from Microsoft's x64 ISO, with `OpenSSH-Win64.zip` and
+virtio-win's `amd64` drivers. `prepare` downloads only the media for its own
+architecture (`arch` in `media.json`), and `vm.json` records the guest's
+`arch`; state written before x64 support has none and is ARM64. The default
+`--state` is `~/.local/share/fs-windows-test-harness/<arch>`, so an ARM64
+host's state stays where it was.
+
+QEMU runs the guest as `qemu-system-x86_64 -machine q35 -cpu
+host,hv-passthrough`: every Hyper-V enlightenment the host's KVM offers, which
+Windows' timers and spinlocks need to run at speed. Firmware is Debian's
+`ovmf` 4 MiB build (`/usr/share/OVMF/OVMF_CODE_4M.fd` and `OVMF_VARS_4M.fd`),
+then QEMU's own `edk2-x86_64-code.fd` with `edk2-i386-vars.fd`. Secure Boot and
+a TPM are not configured: IoT Enterprise LTSC does not require them.
+`boot-installer` types `bootx64.efi`. The NUMA memory-policy launcher below is
+ARM64-only and is not used on x86_64.
+
+Measured x64 install and run times are not recorded yet.
 
 macOS's `/usr/bin/python3` is 3.9 and is refused by name: run the commands
 with Homebrew's `python3` (put `$(brew --prefix)/bin` first on `PATH`). No

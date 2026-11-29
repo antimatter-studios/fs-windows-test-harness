@@ -227,7 +227,7 @@ def failure_isolation(state, root, remote):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", type=Path, default=vm.DEFAULT_STATE)
+    parser.add_argument("--base", type=Path, default=vm.default_state())
     parser.add_argument("--state-root", type=Path, required=True)
     parser.add_argument("--count", type=int, choices=(1, 2), default=2)
     parser.add_argument("--first-port", type=int, default=22364)

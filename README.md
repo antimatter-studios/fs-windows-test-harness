@@ -19,7 +19,8 @@ per-scenario diagnostics, and pull everything back to the host.
 
 The Windows guest it expects by default is the one it builds itself: a
 **Windows 11 IoT Enterprise LTSC evaluation guest under QEMU**, on Apple
-Silicon macOS (HVF) or Linux ARM64 with KVM, including a Raspberry Pi 5.
+Silicon macOS (HVF), Linux ARM64 with KVM (including a Raspberry Pi 5) or
+Linux x86_64 with KVM.
 See [The Windows guest](#the-windows-guest).
 
 The state machine is atomic — `claim` / `update-status` / `reset` over
@@ -55,8 +56,8 @@ the default local Windows VM since v4.4.0. The full guide is
 
 | | |
 | --- | --- |
-| Windows | Windows 11 IoT Enterprise LTSC 2024 Evaluation, ARM64, build 26100.1742. A 90-day evaluation; read Microsoft's terms first. The tool does no renewal or rearm. |
-| Hosts | Apple Silicon macOS with HVF, and Linux ARM64 with KVM (including Raspberry Pi 5). Same commands, media and state layout; only the accelerator differs. Python 3.11+, QEMU with `qemu-img`, ARM UEFI firmware, OpenSSH, curl and `bsdtar`. |
+| Windows | Windows 11 IoT Enterprise LTSC 2024 Evaluation, build 26100.1742: ARM64 on ARM64 hosts, x64 on x86_64 hosts. A 90-day evaluation; read Microsoft's terms first. The tool does no renewal or rearm. |
+| Hosts | Apple Silicon macOS with HVF, Linux ARM64 with KVM (including Raspberry Pi 5), and Linux x86_64 with KVM. The guest's architecture follows the host's, never emulated; the commands and state layout are the same. Python 3.11+, QEMU with `qemu-img`, UEFI firmware (AAVMF or OVMF), OpenSSH, curl and `bsdtar`. |
 | Media | Pinned by size and SHA-256 in `scripts/local-vm/media.json`: the Windows ISO, the VirtIO network driver, OpenSSH `10.0.0.0p2-Preview` and WinFsp 2.1.25156. A changed download fails closed. |
 | Guest | 2 vCPUs, 4 GiB RAM, a sparse 128 GiB disk. Setup is unattended after one firmware interaction at the start; on an Apple M3 Pro, Windows setup took about 3 to 4 minutes and `provision` under a minute. |
 | Transport | SSH and scp to a loopback-only port (22260 by default), through the `fswth-local` host that `local-vm.py exec --` supplies. No host directory is shared with the guest. |

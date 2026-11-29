@@ -78,7 +78,7 @@ def pass_of(consumers, filter_name, environment, logs, label):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", type=Path, default=vm.DEFAULT_STATE)
+    parser.add_argument("--base", type=Path, default=vm.default_state())
     parser.add_argument("--state", type=Path, required=True, help="a new instance's state directory")
     parser.add_argument("--port", type=int, default=22390)
     parser.add_argument("--memory-mib", type=int, required=True)

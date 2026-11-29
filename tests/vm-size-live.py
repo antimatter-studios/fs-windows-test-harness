@@ -226,7 +226,7 @@ def one_run(args, memory, cpus, round_number, port, outdir):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", type=Path, default=vm.DEFAULT_STATE)
+    parser.add_argument("--base", type=Path, default=vm.default_state())
     parser.add_argument("--state-root", type=Path, required=True)
     parser.add_argument("--workload", action="append", required=True,
                         help="CONSUMER_DIR:FILTER[:GUEST_DIR_TO_DELETE_FIRST]; repeatable, run in order")

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Persistent Windows ARM64 evaluation VM for Linux ARM64/KVM and Apple
-Silicon macOS/HVF (Python 3.11+).
+"""Persistent Windows evaluation VM for Linux ARM64/KVM, Apple Silicon
+macOS/HVF and Linux x86_64/KVM (Python 3.11+).
 
 VM lifecycle is explicit. Running a harness command leaves the guest running.
 A provisioned guest boots from its reset point: every cold start and every
 shutdown discards what the previous boot wrote, unless down --save keeps it.
-State, media, credentials and logs stay outside the checkout. Both hosts use
-the same tools, commands and state layout; only the accelerator differs.
+State, media, credentials and logs stay outside the checkout. Every host uses
+the same tools, commands and state layout; the guest's architecture follows
+the host's (an ARM64 guest on ARM64, an x64 guest on x86_64), and only that
+and the accelerator differ.
 """
 
 import argparse
@@ -30,19 +32,47 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 RESOURCES = Path(__file__).resolve().with_suffix("")
-DEFAULT_STATE = Path.home() / ".local/share/fs-windows-test-harness/arm64"
-# The accelerator is the only per-host difference. gic-version=host requires
-# KVM, so HVF uses QEMU's emulated GICv3 (measured: QEMU 10.2.2, Apple M3 Pro).
+STATE_ROOT = Path.home() / ".local/share/fs-windows-test-harness"
+DEFAULT_STATE = STATE_ROOT / "arm64"
+# Each host runs a guest of its own architecture, never an emulated one: an
+# ARM64 guest on an x86_64 host would run under TCG, roughly ten times slower.
+# gic-version=host requires KVM, so HVF uses QEMU's emulated GICv3 (measured:
+# QEMU 10.2.2, Apple M3 Pro).
 HOSTS = {
-    ("Linux", "aarch64"): "kvm",
-    ("Linux", "arm64"): "kvm",
-    ("Darwin", "arm64"): "hvf",
+    ("Linux", "aarch64"): ("arm64", "kvm"),
+    ("Linux", "arm64"): ("arm64", "kvm"),
+    ("Darwin", "arm64"): ("arm64", "hvf"),
+    ("Linux", "x86_64"): ("x64", "kvm"),
+    ("Linux", "amd64"): ("x64", "kvm"),
 }
 GIC = {"kvm": "host", "hvf": "3"}
+# What differs between the two guests. State prepared before x64 support has
+# no "arch" in vm.json: it is ARM64.
+ARCHES = {
+    "arm64": {
+        "qemu": "qemu-system-aarch64",
+        "iso": "windows11-iot-arm64-eval.iso",
+        "openssh": "OpenSSH-ARM64.zip",
+        # virtio-win's directory names, under NetKVM/w11 and viofs/w11.
+        "drivers": "ARM64",
+        "answer": "arm64",
+        "boot_efi": "bootaa64.efi",
+        "firmware": "ARM",
+    },
+    "x64": {
+        "qemu": "qemu-system-x86_64",
+        "iso": "windows11-iot-x64-eval.iso",
+        "openssh": "OpenSSH-Win64.zip",
+        "drivers": "amd64",
+        "answer": "amd64",
+        "boot_efi": "bootx64.efi",
+        "firmware": "x64",
+    },
+}
 # bsdtar (libarchive) reads and writes ISO 9660 on both hosts: built into
-# macOS, libarchive-tools on Debian.
+# macOS, libarchive-tools on Debian. The QEMU system emulator is the guest
+# architecture's (ARCHES).
 TOOLS = (
-    "qemu-system-aarch64",
     "qemu-img",
     "ssh-keygen",
     "ssh",
@@ -54,6 +84,12 @@ TOOLS = (
 SYSTEM_FIRMWARE = (
     Path("/usr/share/AAVMF/AAVMF_CODE.fd"),
     Path("/usr/share/AAVMF/AAVMF_VARS.fd"),
+)
+# Debian/Ubuntu ovmf (the 4 MiB build, without Secure Boot: Windows 11 IoT
+# Enterprise LTSC does not require it), checked before QEMU's own build.
+SYSTEM_FIRMWARE_X64 = (
+    Path("/usr/share/OVMF/OVMF_CODE_4M.fd"),
+    Path("/usr/share/OVMF/OVMF_VARS_4M.fd"),
 )
 # The reset point is the base disk and its UEFI variables. A provisioned
 # guest runs on a throwaway overlay of both, so a test run never grows the
@@ -84,6 +120,26 @@ def tool(name):
     if not found:
         raise RuntimeError(f"Missing {name}; see docs/qemu-vm.md prerequisites")
     return found
+
+
+def default_state():
+    """ARM64 state keeps its old place; an x86_64 host's guest has its own."""
+    found = host_guest()
+    return STATE_ROOT / found[0] if found else DEFAULT_STATE
+
+
+def guest_arch(config):
+    return config.get("arch", "arm64")
+
+
+def media_for(arch):
+    """The pinned downloads one guest needs: shared ones, and its own."""
+    manifest = json.loads((RESOURCES / "media.json").read_text())
+    return {
+        name: spec
+        for name, spec in manifest.items()
+        if spec.get("arch", arch) == arch
+    }
 
 
 def private_dir(path):
@@ -256,11 +312,12 @@ def fetch(media, manifest):
         print(f"Verified {name}", flush=True)
 
 
-def render_answer(password):
+def render_answer(password, arch="arm64"):
     return (
         (RESOURCES / "Autounattend.xml.in")
         .read_text()
         .replace("@PASSWORD@", escape(password))
+        .replace("@ARCH@", ARCHES[arch]["answer"])
     )
 
 
@@ -299,13 +356,19 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def host_guest():
+    """(guest architecture, accelerator) for this host, or None."""
+    return HOSTS.get((platform.system(), platform.machine().lower()))
+
+
 def accelerator():
     system, machine = platform.system(), platform.machine().lower()
-    accel = HOSTS.get((system, machine))
-    if accel is None:
+    found = host_guest()
+    if found is None:
         raise RuntimeError(
-            f"Unsupported host {system} {machine}; needs Linux ARM64 with KVM or an Apple Silicon Mac"
+            f"Unsupported host {system} {machine}; needs Linux ARM64 or x86_64 with KVM, or an Apple Silicon Mac"
         )
+    accel = found[1]
     if accel == "kvm" and not os.access("/dev/kvm", os.R_OK | os.W_OK):
         raise RuntimeError(
             "/dev/kvm is not accessible; enable KVM and grant this user access"
@@ -324,41 +387,50 @@ def accelerator():
     return accel
 
 
-def firmware(args):
+def firmware(args, arch="arm64"):
     if args.firmware_code or args.firmware_vars:
         if not (args.firmware_code and args.firmware_vars):
             raise RuntimeError("Pass both --firmware-code and --firmware-vars")
         candidates = [(Path(args.firmware_code), Path(args.firmware_vars))]
     else:
         # QEMU's bundled edk2 build (Homebrew, MacPorts, source installs):
-        # its aarch64 code shares the ARM variable-store template.
-        share = Path(tool("qemu-system-aarch64")).resolve().parents[1] / "share/qemu"
-        candidates = [
-            SYSTEM_FIRMWARE,
-            (share / "edk2-aarch64-code.fd", share / "edk2-arm-vars.fd"),
-        ]
+        # its aarch64 code shares the ARM variable-store template, and its
+        # x86_64 code the i386 one.
+        share = Path(tool(ARCHES[arch]["qemu"])).resolve().parents[1] / "share/qemu"
+        if arch == "x64":
+            candidates = [
+                SYSTEM_FIRMWARE_X64,
+                (share / "edk2-x86_64-code.fd", share / "edk2-i386-vars.fd"),
+            ]
+        else:
+            candidates = [
+                SYSTEM_FIRMWARE,
+                (share / "edk2-aarch64-code.fd", share / "edk2-arm-vars.fd"),
+            ]
     for code, variables in candidates:
         if code.is_file() and variables.is_file():
             return code.resolve(), variables.resolve()
     tried = "; ".join(f"{code} + {variables}" for code, variables in candidates)
     raise RuntimeError(
-        f"Missing ARM UEFI firmware (tried {tried}); install it or pass --firmware-code/--firmware-vars"
+        f"Missing {ARCHES[arch]['firmware']} UEFI firmware (tried {tried}); install it or pass --firmware-code/--firmware-vars"
     )
 
 
-def seed_media(state, virtio):
+def seed_media(state, virtio, arch="arm64"):
     seed = state / "seed"
     (seed / "drivers").mkdir(exist_ok=True)
+    drivers = ARCHES[arch]["drivers"]
     # The pinned ISO shares extents between identical drivers, which
     # libarchive lists as hard links into other NetKVM directories (w11/ARM64
-    # links to 2k25/...). Extract the whole tree, then copy only ARM64 Win11.
+    # links to 2k25/...). Extract the whole tree, then copy only the guest
+    # architecture's Win11 driver.
     with tempfile.TemporaryDirectory(prefix="virtio-", dir=state) as scratch:
         run(["bsdtar", "-x", "-f", virtio, "-C", scratch, "NetKVM"], timeout=120)
-        source = Path(scratch) / "NetKVM/w11/ARM64"
+        source = Path(scratch) / "NetKVM/w11" / drivers
         for item in source.iterdir() if source.is_dir() else ():
             shutil.copyfile(item, seed / "drivers" / item.name)
     if not (seed / "drivers/netkvm.inf").is_file():
-        raise RuntimeError("ARM64 NetKVM driver was not extracted")
+        raise RuntimeError(f"{drivers} NetKVM driver was not extracted")
     # ISO 9660 with Joliet and Rock Ridge (libarchive's defaults); Windows
     # setup reads Autounattend.xml from its root.
     run(
@@ -385,20 +457,20 @@ def prepare(state, args):
             "Read Microsoft's evaluation terms in docs/qemu-vm.md, then pass --accept-evaluation-terms"
         )
     accel = accelerator()
+    arch = host_guest()[0]
     if (state / "vm.json").exists() or (state / "windows.qcow2").exists():
         raise RuntimeError(
             "State already prepared; use up. A fresh installation needs a new --state directory"
         )
-    for name in TOOLS:
+    for name in (ARCHES[arch]["qemu"], *TOOLS):
         tool(name)
-    code, variables = firmware(args)
+    code, variables = firmware(args, arch)
     media = (
         Path(args.media_dir).expanduser().resolve()
         if args.media_dir
         else state / "media"
     )
-    manifest = json.loads((RESOURCES / "media.json").read_text())
-    fetch(media, manifest)
+    fetch(media, media_for(arch))
     private_dir(state / "seed")
     seed = state / "seed"
     if not (state / "ssh-key").exists():
@@ -419,12 +491,12 @@ def prepare(state, args):
     (state / "ssh-key").chmod(0o600)
     password = "Fswth!" + secrets.token_urlsafe(24)
     (state / "local-account-password").write_text(password + "\n")
-    (seed / "Autounattend.xml").write_text(render_answer(password))
-    for name in ("OpenSSH-ARM64.zip", "winfsp-2.1.25156.msi"):
+    (seed / "Autounattend.xml").write_text(render_answer(password, arch))
+    for name in (ARCHES[arch]["openssh"], "winfsp-2.1.25156.msi"):
         shutil.copyfile(media / name, seed / name)
     shutil.copyfile(state / "ssh-key.pub", seed / "authorized_keys")
     shutil.copyfile(RESOURCES / "bootstrap.ps1", seed / "bootstrap.ps1")
-    seed_media(state, media / "virtio-win.iso")
+    seed_media(state, media / "virtio-win.iso", arch)
     shutil.copyfile(code, state / "uefi-code.fd")
     shutil.copyfile(variables, state / "uefi-vars.fd")
     run(
@@ -448,6 +520,7 @@ def prepare(state, args):
             "cpus": args.cpus,
             "memory_mib": args.memory_mib,
             "disk_gib": args.disk_gib,
+            "arch": arch,
             "accelerator": accel,
             "firmware": {
                 "code": str(code),
@@ -459,7 +532,7 @@ def prepare(state, args):
             "provisioned": False,
         },
     )
-    print(f"Prepared {state} for {accel}; next: up --install")
+    print(f"Prepared {state} for an {arch} guest on {accel}; next: up --install")
 
 
 def load_config(state):
@@ -517,19 +590,35 @@ def qemu_command(state, config, install=False, share=False):
     base = Path(config.get("base_state", state))
     # State prepared before HVF support has no accelerator: it was KVM.
     accel = config.get("accelerator", "kvm")
+    arch = guest_arch(config)
     disk, variables = (
         (RUN_DISK, RUN_VARS)
         if config.get("disk") == "overlay" or config.get("base_state")
         else (BASE_DISK, BASE_VARS)
     )
+    if arch == "x64":
+        # q35 with the host CPU and every Hyper-V enlightenment KVM offers:
+        # Windows' timers and spinlocks are slow without them.
+        machine = [
+            "-machine",
+            f"q35,accel={accel}",
+            "-cpu",
+            "host,hv-passthrough",
+        ]
+        display = ["-vga", "std"]
+    else:
+        machine = [
+            "-machine",
+            f"virt,accel={accel},gic-version={GIC[accel]}",
+            "-cpu",
+            "host",
+        ]
+        display = ["-device", "ramfb"]
     command = [
-        "qemu-system-aarch64",
+        ARCHES[arch]["qemu"],
         "-name",
         "fswth-local",
-        "-machine",
-        f"virt,accel={accel},gic-version={GIC[accel]}",
-        "-cpu",
-        "host",
+        *machine,
         "-smp",
         str(config["cpus"]),
         "-m",
@@ -538,8 +627,7 @@ def qemu_command(state, config, install=False, share=False):
         f"if=pflash,format=raw,readonly=on,file={base / 'uefi-code.fd'}",
         "-drive",
         f"if=pflash,format=raw,file={state / variables}",
-        "-device",
-        "ramfb",
+        *display,
         "-device",
         "qemu-xhci",
         "-device",
@@ -573,7 +661,7 @@ def qemu_command(state, config, install=False, share=False):
     ]
     if install:
         for name, path in (
-            ("installer", Path(config["media"]) / "windows11-iot-arm64-eval.iso"),
+            ("installer", Path(config["media"]) / ARCHES[arch]["iso"]),
             ("seed", state / "seed.iso"),
         ):
             command += [
@@ -739,8 +827,10 @@ def stop_virtiofsd(state):
     (runtime / "share.json").unlink(missing_ok=True)
 
 
-def qemu_launch_command(command):
-    if platform.system() == "Linux":
+def qemu_launch_command(command, arch="arm64"):
+    # The memory-policy launcher speaks Linux ARM64's syscall ABI; it exists
+    # for the Pi's boot-time interleave policy. x86_64 hosts launch directly.
+    if platform.system() == "Linux" and arch == "arm64":
         return [sys.executable, str(RESOURCES / "linux-memory.py"), *command]
     return command
 
@@ -786,7 +876,7 @@ def up(state, config, install=False, share=None, virtiofsd=None):
     with (state / "qemu.log").open("a") as log:
         try:
             run(
-                qemu_launch_command(command),
+                qemu_launch_command(command, guest_arch(config)),
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 timeout=30,
@@ -950,7 +1040,8 @@ def down(state, timeout, config=None, keep=False):
 
 
 def share_driver(state, config):
-    """Install virtio-win's ARM64 virtio-fs driver and service in the guest."""
+    """Install virtio-win's virtio-fs driver and service in the guest."""
+    drivers = ARCHES[guest_arch(config)]["drivers"]
     with tempfile.TemporaryDirectory(prefix="virtio-", dir=state) as scratch:
         run(
             [
@@ -960,14 +1051,14 @@ def share_driver(state, config):
                 Path(config["media"]) / "virtio-win.iso",
                 "-C",
                 scratch,
-                "viofs/w11/ARM64",
+                f"viofs/w11/{drivers}",
             ],
             timeout=120,
         )
-        source = Path(scratch) / "viofs/w11/ARM64"
+        source = Path(scratch) / "viofs/w11" / drivers
         files = sorted(source.iterdir()) if source.is_dir() else []
         if not any(f.name == "viofs.inf" for f in files):
-            raise RuntimeError("ARM64 virtio-fs driver was not extracted")
+            raise RuntimeError(f"{drivers} virtio-fs driver was not extracted")
         ssh(
             state,
             "New-Item -ItemType Directory -Force C:\\fswth-bootstrap\\viofs | Out-Null",
@@ -998,7 +1089,8 @@ def boot_installer(state, config):
             "boot-installer is only for the first installation's UEFI Shell"
         )
     codes = {":": "shift-semicolon", "\\": "backslash", ".": "dot", "\n": "ret"}
-    for char in "fs0:\\efi\\boot\\bootaa64.efi\n":
+    boot = ARCHES[guest_arch(config)]["boot_efi"]
+    for char in f"fs0:\\efi\\boot\\{boot}\n":
         qmp(
             state,
             "human-monitor-command",
@@ -1049,7 +1141,9 @@ def positive(value):
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--state", type=Path, default=DEFAULT_STATE)
+    parser.add_argument(
+        "--state", type=Path, help="default: one directory per guest architecture"
+    )
     sub = parser.add_subparsers(dest="action", required=True)
     prep = sub.add_parser(
         "prepare", help="download verified media and create a fresh guest disk"
@@ -1101,7 +1195,7 @@ def parse_args(argv=None):
     sub.add_parser("status")
     sub.add_parser(
         "boot-installer",
-        help="from the initial UEFI Shell only: boot fs0's ARM64 installer",
+        help="from the initial UEFI Shell only: boot fs0's Windows installer",
     )
     sub.add_parser(
         "provision", help="activate evaluation and install WinFsp after Windows setup"
@@ -1125,6 +1219,8 @@ def parse_args(argv=None):
     )
     key.add_argument("qcode")
     args = parser.parse_args(argv)
+    if args.state is None:
+        args.state = default_state()
     if args.action == "prepare" and not 1024 <= args.ssh_port <= 65535:
         parser.error("--ssh-port must be in 1024..65535")
     return args

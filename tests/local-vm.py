@@ -128,13 +128,48 @@ class LocalVM(unittest.TestCase):
 
     def test_manifest_pins_every_download(self):
         manifest = json.loads((vm.RESOURCES / "media.json").read_text())
-        self.assertEqual(len(manifest), 4)
+        self.assertEqual(len(manifest), 6)
         for name, item in manifest.items():
+            self.assertIn(item.get("arch", "both"), ("arm64", "x64", "both"))
             self.assertNotIn("/", name)
             self.assertRegex(item["sha256"], r"^[0-9a-f]{64}$")
             self.assertGreater(item["bytes"], 0)
             self.assertTrue(item["url"].startswith("https://"))
             self.assertNotIn("latest", item["url"])
+
+    def test_each_guest_downloads_only_its_own_media(self):
+        # prepare must not fetch the other architecture's 5 GB ISO.
+        self.assertEqual(
+            sorted(vm.media_for("arm64")),
+            [
+                "OpenSSH-ARM64.zip",
+                "virtio-win.iso",
+                "windows11-iot-arm64-eval.iso",
+                "winfsp-2.1.25156.msi",
+            ],
+        )
+        self.assertEqual(
+            sorted(vm.media_for("x64")),
+            [
+                "OpenSSH-Win64.zip",
+                "virtio-win.iso",
+                "windows11-iot-x64-eval.iso",
+                "winfsp-2.1.25156.msi",
+            ],
+        )
+        for arch, spec in vm.ARCHES.items():
+            self.assertIn(spec["iso"], vm.media_for(arch))
+            self.assertIn(spec["openssh"], vm.media_for(arch))
+
+    def test_answer_names_the_guest_architecture(self):
+        ns = {"u": "urn:schemas-microsoft-com:unattend"}
+        for arch, expected in (("arm64", "arm64"), ("x64", "amd64")):
+            root = ET.fromstring(vm.render_answer("pw", arch))
+            found = {
+                c.get("processorArchitecture") for c in root.findall(".//u:component", ns)
+            }
+            self.assertEqual(found, {expected}, arch)
+        self.assertNotIn("@ARCH@", vm.render_answer("pw"))
 
     def test_size_and_hash_both_required(self):
         path = self.state / "media.iso"
@@ -649,7 +684,7 @@ class LocalVM(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "evaluation terms"):
             vm.prepare(self.state, args)
         args.accept_evaluation_terms = True
-        for system, machine in (("Darwin", "x86_64"), ("Linux", "x86_64")):
+        for system, machine in (("Darwin", "x86_64"), ("Linux", "riscv64")):
             with (
                 self.subTest(system=system, machine=machine),
                 patch.object(vm.platform, "system", return_value=system),
@@ -657,13 +692,15 @@ class LocalVM(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError, "Unsupported host"),
             ):
                 vm.prepare(self.state, args)
-        with (
-            patch.object(vm.platform, "system", return_value="Linux"),
-            patch.object(vm.platform, "machine", return_value="aarch64"),
-            patch.object(vm.os, "access", return_value=False),
-            self.assertRaisesRegex(RuntimeError, "/dev/kvm"),
-        ):
-            vm.prepare(self.state, args)
+        for machine in ("aarch64", "x86_64"):
+            with (
+                self.subTest(machine=machine),
+                patch.object(vm.platform, "system", return_value="Linux"),
+                patch.object(vm.platform, "machine", return_value=machine),
+                patch.object(vm.os, "access", return_value=False),
+                self.assertRaisesRegex(RuntimeError, "/dev/kvm"),
+            ):
+                vm.prepare(self.state, args)
         with (
             patch.object(vm.platform, "system", return_value="Darwin"),
             patch.object(vm.platform, "machine", return_value="arm64"),
@@ -683,6 +720,7 @@ class LocalVM(unittest.TestCase):
             ("Linux", "aarch64", "kvm"),
             ("Linux", "arm64", "kvm"),
             ("Darwin", "arm64", "hvf"),
+            ("Linux", "x86_64", "kvm"),
         ):
             with (
                 self.subTest(system=system, machine=machine),
@@ -705,6 +743,105 @@ class LocalVM(unittest.TestCase):
         self.assertIn("virt,accel=hvf,gic-version=3", cmd)
         self.assertNotIn("kvm", " ".join(cmd))
         self.assertEqual(cmd[cmd.index("-cpu") + 1], "host")
+
+    def test_guest_architecture_follows_the_host(self):
+        # Never an emulated guest: ARM64 on x86_64 would run under TCG.
+        for system, machine, arch in (
+            ("Linux", "aarch64", "arm64"),
+            ("Darwin", "arm64", "arm64"),
+            ("Linux", "x86_64", "x64"),
+        ):
+            with (
+                self.subTest(system=system, machine=machine),
+                patch.object(vm.platform, "system", return_value=system),
+                patch.object(vm.platform, "machine", return_value=machine),
+            ):
+                self.assertEqual(vm.host_guest()[0], arch)
+                self.assertEqual(vm.default_state(), vm.STATE_ROOT / arch)
+        # State written before x64 support has no arch: it is ARM64, and an
+        # ARM64 host's default state stays where it always was.
+        self.assertEqual(vm.guest_arch(self.config), "arm64")
+        self.assertEqual(vm.DEFAULT_STATE, vm.STATE_ROOT / "arm64")
+
+    def test_x64_guest_runs_on_q35_with_hyper_v_enlightenments(self):
+        self.config.update(arch="x64", accelerator="kvm", install_started=True)
+        with patch.object(vm, "runtime_dir", return_value=self.state):
+            cmd = vm.qemu_command(self.state, self.config, install=True)
+        self.assertEqual(cmd[0], "qemu-system-x86_64")
+        self.assertIn("q35,accel=kvm", cmd)
+        self.assertEqual(cmd[cmd.index("-cpu") + 1], "host,hv-passthrough")
+        self.assertNotIn("ramfb", cmd)
+        self.assertNotIn("gic-version", " ".join(cmd))
+        self.assertIn("windows11-iot-x64-eval.iso", " ".join(cmd))
+        self.assertNotIn("arm64", " ".join(cmd))
+        # The ARM64 guest's command line is unchanged.
+        self.config["arch"] = "arm64"
+        with patch.object(vm, "runtime_dir", return_value=self.state):
+            cmd = vm.qemu_command(self.state, self.config, install=True)
+        self.assertEqual(cmd[0], "qemu-system-aarch64")
+        self.assertIn("ramfb", cmd)
+        self.assertIn("windows11-iot-arm64-eval.iso", " ".join(cmd))
+
+    def test_x86_64_launch_skips_the_arm64_memory_policy_launcher(self):
+        with patch.object(vm.platform, "system", return_value="Linux"):
+            self.assertEqual(
+                vm.qemu_launch_command(["qemu", "-daemonize"], "x64"),
+                ["qemu", "-daemonize"],
+            )
+
+    def test_x64_firmware_is_ovmf(self):
+        prefix = self.state / "qemu"
+        (prefix / "bin").mkdir(parents=True)
+        (prefix / "share/qemu").mkdir(parents=True)
+        (prefix / "bin/qemu-system-x86_64").touch()
+        args = vm.parse_args(["prepare"])
+        with (
+            patch.object(vm, "tool", return_value=str(prefix / "bin/qemu-system-x86_64")),
+            patch.object(vm, "SYSTEM_FIRMWARE_X64", (self.state / "none.fd",) * 2),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "x64 UEFI.*edk2-x86_64-code.fd"):
+                vm.firmware(args, "x64")
+            for name in ("edk2-x86_64-code.fd", "edk2-i386-vars.fd"):
+                (prefix / "share/qemu" / name).write_bytes(name.encode())
+            self.assertEqual(
+                vm.firmware(args, "x64"),
+                (
+                    prefix / "share/qemu/edk2-x86_64-code.fd",
+                    prefix / "share/qemu/edk2-i386-vars.fd",
+                ),
+            )
+            system = (self.state / "OVMF_CODE_4M.fd", self.state / "OVMF_VARS_4M.fd")
+            for path in system:
+                path.write_bytes(b"debian")
+            with patch.object(vm, "SYSTEM_FIRMWARE_X64", system):
+                self.assertEqual(vm.firmware(args, "x64"), system)
+
+    def test_x64_seed_takes_the_amd64_network_driver(self):
+        def run(argv, **kwargs):
+            if "-x" in argv:
+                root = Path(argv[argv.index("-C") + 1]) / "NetKVM"
+                for name, body in (("w11/ARM64", b"arm64"), ("w11/amd64", b"x64")):
+                    (root / name).mkdir(parents=True)
+                    (root / name / "netkvm.inf").write_bytes(body)
+
+        (self.state / "seed").mkdir()
+        with patch.object(vm, "run", side_effect=run):
+            vm.seed_media(self.state, self.state / "virtio-win.iso", "x64")
+        self.assertEqual((self.state / "seed/drivers/netkvm.inf").read_bytes(), b"x64")
+
+    def test_x64_boot_recovery_types_the_x64_loader(self):
+        self.config.update(arch="x64", install_started=True)
+        with patch.object(vm, "qmp") as qmp, patch.object(vm.time, "sleep"):
+            vm.boot_installer(self.state, self.config)
+        typed = [
+            c.args[2]["command-line"].split()[1]
+            for c in qmp.call_args_list
+            if c.args[1] == "human-monitor-command"
+        ]
+        codes = {":": "shift-semicolon", "\\": "backslash", ".": "dot", "\n": "ret"}
+        self.assertEqual(
+            typed, [codes.get(c, c) for c in "fs0:\\efi\\boot\\bootx64.efi\n"]
+        )
 
     def test_firmware_override_must_name_both_files(self):
         code = self.state / "code.fd"
@@ -1034,6 +1171,7 @@ class LocalVM(unittest.TestCase):
         self.assertFalse(config["provisioned"])
         self.assertEqual(config["disk_gib"], 128)
         self.assertEqual(config["accelerator"], "kvm")
+        self.assertEqual(config["arch"], "arm64")
         self.assertEqual(
             config["firmware"],
             {
