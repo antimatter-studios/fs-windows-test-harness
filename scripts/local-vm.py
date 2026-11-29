@@ -1110,7 +1110,7 @@ GUEST_RUN = "C:/fswth-run"
 GUEST_ENTRY = """$env:FSWTH_RESULTS = 'C:\\fswth-run\\results'
 Set-Location C:\\fswth-run\\program
 $global:LASTEXITCODE = 0
-try {{ & .\\{entry}; $ok = $? }} catch {{ $_ | Out-String | Write-Host; $ok = $false }}
+try {{ & .\\{entry}; $ok = $? }} catch {{ $_ | Out-String | Write-Output; $ok = $false }}
 if ($LASTEXITCODE) {{ exit $LASTEXITCODE }} elseif ($ok) {{ exit 0 }} else {{ exit 1 }}
 """
 
