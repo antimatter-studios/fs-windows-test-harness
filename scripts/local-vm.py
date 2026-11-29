@@ -106,7 +106,8 @@ VIRTIOFSD_PATHS = (Path("/usr/libexec/virtiofsd"), Path("/usr/lib/qemu/virtiofsd
 
 
 def run(argv, **kwargs):
-    return subprocess.run([str(x) for x in argv], check=True, **kwargs)
+    kwargs.setdefault("check", True)
+    return subprocess.run([str(x) for x in argv], **kwargs)
 
 
 def write_json(path, value):
@@ -1103,6 +1104,118 @@ def boot_installer(state, config):
     print("Installer boot command sent; use screenshot to check progress")
 
 
+GUEST_RUN = "C:/fswth-run"
+# PowerShell's exit status for a script: its native exit code, or 1 if the
+# script itself failed. Without this a failing script can report success.
+GUEST_ENTRY = """$env:FSWTH_RESULTS = 'C:\\fswth-run\\results'
+Set-Location C:\\fswth-run\\program
+$global:LASTEXITCODE = 0
+try {{ & .\\{entry}; $ok = $? }} catch {{ $_ | Out-String | Write-Host; $ok = $false }}
+if ($LASTEXITCODE) {{ exit $LASTEXITCODE }} elseif ($ok) {{ exit 0 }} else {{ exit 1 }}
+"""
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def run_once(base, args):
+    """Boot a throwaway copy of a provisioned base, run one program, collect
+    its results and destroy the copy. The base is never written."""
+    program = args.program.expanduser().resolve()
+    entry = program / args.entry
+    if (
+        not entry.is_file()
+        or entry.suffix.lower() != ".ps1"
+        or not entry.resolve().is_relative_to(program)
+    ):
+        raise RuntimeError(f"--entry must be a .ps1 file inside --program: {entry}")
+    if any(c in args.entry for c in "'\"`$;\n\r"):
+        raise RuntimeError("--entry cannot contain quotes, $, ; or newlines")
+    results = args.results.expanduser().resolve()
+    if results.exists() and any(results.iterdir()):
+        raise RuntimeError(f"--results must be new or empty: {results}")
+    results.mkdir(parents=True, exist_ok=True)
+    runs = STATE_ROOT / "runs"
+    private_dir(runs)
+    work = Path(tempfile.mkdtemp(prefix="run-", dir=runs))
+    summary = {
+        "base": str(base),
+        "state": str(work),
+        "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "exit_code": None,
+        "timed_out": False,
+        "collected": False,
+    }
+    clock = time.monotonic()
+    phases = summary["seconds"] = {}
+
+    def lap(name, since):
+        phases[name] = round(time.monotonic() - since, 1)
+        return time.monotonic()
+
+    config = None
+    try:
+        with exclusive(work):
+            port = args.ssh_port or free_port()
+            instance(
+                work,
+                argparse.Namespace(
+                    base=base, ssh_port=port, cpus=args.cpus, memory_mib=args.memory_mib
+                ),
+            )
+            config = load_config(work)
+            summary.update(
+                arch=guest_arch(config), cpus=config["cpus"], memory_mib=config["memory_mib"]
+            )
+            mark = time.monotonic()
+            up(work, config)
+            wait_ready(work, args.boot_timeout)
+            mark = lap("boot", mark)
+            ssh(work, f"New-Item -ItemType Directory -Force {GUEST_RUN}/results | Out-Null",
+                capture_output=True, timeout=120)
+            run([work / "bin/scp", "-q", "-r", program, f"fswth-local:{GUEST_RUN}/program"],
+                timeout=1800)
+            mark = lap("upload", mark)
+            with (results / "console.log").open("wb") as log:
+                try:
+                    done = ssh(
+                        work,
+                        GUEST_ENTRY.format(entry=args.entry.replace("/", "\\")),
+                        check=False,
+                        stdout=log,
+                        stderr=subprocess.STDOUT,
+                        timeout=args.timeout,
+                    )
+                    summary["exit_code"] = done.returncode
+                except subprocess.TimeoutExpired:
+                    summary["timed_out"] = True
+            mark = lap("program", mark)
+            try:
+                run([work / "bin/scp", "-q", "-r", f"fswth-local:{GUEST_RUN}/results",
+                     results / "guest"], timeout=1800)
+                summary["collected"] = True
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+                print(f"Collecting guest results failed: {exc}", file=sys.stderr)
+            mark = lap("collect", mark)
+            down(work, 180, config)
+            lap("shutdown", mark)
+    finally:
+        if config is not None and running(work) is not None:
+            print(f"Guest still running; kept {work} for inspection", file=sys.stderr)
+        else:
+            shutil.rmtree(work, ignore_errors=True)
+        summary["seconds"]["total"] = round(time.monotonic() - clock, 1)
+        write_json(results / "run.json", summary)
+    print(f"Run finished: exit {summary['exit_code']}; results in {results}")
+    if summary["timed_out"]:
+        return 124
+    return summary["exit_code"] if summary["exit_code"] is not None else 1
+
+
+
 @contextlib.contextmanager
 def keep_awake(action):
     # A Mac idle-sleeps on a timer, and a sleeping host freezes the guest:
@@ -1212,6 +1325,18 @@ def parse_args(argv=None):
             else "run a PowerShell command",
         )
         cmd.add_argument("command", nargs=argparse.REMAINDER)
+    once = sub.add_parser(
+        "run",
+        help="run one program in a throwaway copy of the provisioned guest, collect, destroy",
+    )
+    once.add_argument("--program", type=Path, required=True, help="host directory to upload")
+    once.add_argument("--entry", required=True, help="PowerShell script inside --program")
+    once.add_argument("--results", type=Path, required=True, help="new or empty host directory")
+    once.add_argument("--timeout", type=positive, default=3600, help="program seconds")
+    once.add_argument("--boot-timeout", type=positive, default=900)
+    once.add_argument("--ssh-port", type=int, help="default: a free loopback port")
+    once.add_argument("--cpus", type=positive, help="default: the base's")
+    once.add_argument("--memory-mib", type=positive, help="default: the base's")
     shot = sub.add_parser("screenshot")
     shot.add_argument("output", type=Path)
     key = sub.add_parser(
@@ -1268,6 +1393,9 @@ def main(argv=None):
                 if deregister_run(state, run_id):
                     with exclusive(state):
                         down(state, 180, config)
+    if args.action == "run":
+        with keep_awake("run"):
+            return run_once(state, args)
     if args.action == "down" and not request_shutdown(state):
         print("Shutdown deferred until registered runs finish")
         return 0

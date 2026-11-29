@@ -195,6 +195,38 @@ The existing `--no-ship` flag can reuse a known unchanged deployment. Do not
 use it after changing source, scripts, build settings or tools; this branch
 does not implement automatic deployment fingerprinting.
 
+## Run one program and throw the guest away
+
+`run` is the whole cycle in one command: it makes a throwaway copy of the
+provisioned base (a [shared-base instance](#several-instances-one-base) in a
+temporary state directory under `~/.local/share/fs-windows-test-harness/runs`,
+on a free loopback port), boots it, uploads a host directory, runs one
+PowerShell script in it, copies the results back, shuts the copy down and
+deletes it. The base is never written, so every run starts from the same clean
+Windows and leaves nothing behind.
+
+```sh
+python3 scripts/local-vm.py run --program ./my-test --entry test.ps1 \
+    --results ./results/run-1
+```
+
+- `--program` is uploaded to `C:\fswth-run\program`, and `--entry` (a `.ps1`
+  inside it) runs there. `$env:FSWTH_RESULTS` names `C:\fswth-run\results`:
+  anything the script writes there is copied back to `--results/guest`.
+- `--results` must be new or empty. It receives `console.log` (everything
+  the script printed) and `run.json`: exit code, timeout, whether collection
+  worked, the guest's architecture and size, and seconds per phase (`boot`,
+  `upload`, `program`, `collect`, `shutdown`, `total`).
+- The exit status is the script's exit code; 124 if `--timeout` (default
+  3600 s) passed, in which case the results are still collected. A failed
+  collection is reported in `run.json` and does not hide the script's result.
+- `--cpus` and `--memory-mib` size the copy without changing the base.
+- If the copy cannot be shut down, it is left running and its state directory
+  kept for inspection; the command says where.
+
+[github-runner.md](github-runner.md) uses `run` to take one GitHub Actions
+job.
+
 ## Optional: share images instead of copying them
 
 > **Experimental: known read failure.** On macOS with the virtiofsd port

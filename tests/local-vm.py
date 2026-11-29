@@ -1506,6 +1506,134 @@ class SharedBaseVM(unittest.TestCase):
         self.assert_base_unchanged()
 
 
+class RunOnce(unittest.TestCase):
+    """`run`: one program in a throwaway copy of the provisioned base."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="fswth-run-test-")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.base = self.root / "base"
+        self.base.mkdir()
+        vm.write_json(self.base / "vm.json", {
+            "version": 1, "arch": "x64", "cpus": 4, "memory_mib": 4096,
+            "ssh_port": 22260, "accelerator": "kvm", "install_started": True,
+            "provisioned": True, "disk": "overlay",
+        })
+        for name in (vm.BASE_DISK, vm.BASE_VARS, "uefi-code.fd", "ssh-key"):
+            (self.base / name).write_bytes(name.encode())
+        self.program = self.root / "program"
+        self.program.mkdir()
+        (self.program / "test.ps1").write_text("'hello'\n")
+        self.results = self.root / "results"
+        self.calls = []
+        for name, value in (
+            ("STATE_ROOT", self.root / "root"),
+            ("tool", lambda name: name),
+            ("keep_awake", lambda action: contextlib.nullcontext()),
+            ("up", lambda state, config: self.calls.append("up")),
+            ("wait_ready", lambda state, timeout: self.calls.append("wait")),
+            ("down", lambda state, timeout, config: self.calls.append("down")),
+            ("running", lambda state: None),
+        ):
+            patcher = patch.object(vm, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def main(self, *extra, ssh_result=0, scp=None):
+        def ssh(state, command, **kwargs):
+            self.calls.append("ssh")
+            if "FSWTH_RESULTS" not in command:
+                return subprocess.CompletedProcess([], 0)
+            self.calls.append("program")
+            self.command = command
+            if isinstance(ssh_result, BaseException):
+                raise ssh_result
+            kwargs["stdout"].write(b"program output\n")
+            return subprocess.CompletedProcess([], ssh_result)
+
+        def run(argv, **kwargs):
+            argv = [str(arg) for arg in argv]
+            self.calls.append("scp " + " ".join(argv[2:]))
+            if scp is not None:
+                scp(argv)
+
+        with (
+            patch.object(vm, "ssh", side_effect=ssh),
+            patch.object(vm, "run", side_effect=run),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            return vm.main([
+                "--state", str(self.base), "run", "--program", str(self.program),
+                "--entry", "test.ps1", "--results", str(self.results), *extra,
+            ])
+
+    def summary(self):
+        return json.loads((self.results / "run.json").read_text())
+
+    def test_run_boots_uploads_runs_collects_and_destroys_the_copy(self):
+        self.assertEqual(self.main(), 0)
+        steps = [call.split(" ")[0] for call in self.calls]
+        self.assertEqual(
+            steps, ["up", "wait", "ssh", "scp", "ssh", "program", "scp", "down"]
+        )
+        upload, collect = (c for c in self.calls if c.startswith("scp"))
+        self.assertIn(f"{self.program} fswth-local:C:/fswth-run/program", upload)
+        self.assertIn(f"fswth-local:C:/fswth-run/results {self.results / 'guest'}", collect)
+        self.assertIn("& .\\test.ps1", self.command)
+        self.assertEqual(
+            (self.results / "console.log").read_bytes(), b"program output\n"
+        )
+        summary = self.summary()
+        self.assertEqual(
+            (summary["exit_code"], summary["collected"], summary["arch"]), (0, True, "x64")
+        )
+        self.assertEqual(list((self.root / "root/runs").iterdir()), [])
+        self.assertEqual(vm.load_config(self.base)["ssh_port"], 22260)
+
+    def test_the_programs_exit_code_is_the_runs(self):
+        self.assertEqual(self.main(ssh_result=3), 3)
+        self.assertEqual(self.summary()["exit_code"], 3)
+        self.assertIn("down", self.calls)
+
+    def test_a_timed_out_program_is_still_collected_and_shut_down(self):
+        self.assertEqual(
+            self.main("--timeout", "5", ssh_result=subprocess.TimeoutExpired("ssh", 5)),
+            124,
+        )
+        self.assertTrue(self.summary()["timed_out"])
+        self.assertTrue(self.summary()["collected"])
+        self.assertEqual(self.calls[-1], "down")
+
+    def test_a_failed_collection_is_reported_not_fatal(self):
+        def scp(argv):
+            if "results" in argv[-2]:
+                raise subprocess.CalledProcessError(1, "scp")
+
+        self.assertEqual(self.main(scp=scp), 0)
+        self.assertFalse(self.summary()["collected"])
+        self.assertEqual(self.calls[-1], "down")
+
+    def test_a_guest_left_running_keeps_its_state_for_inspection(self):
+        with patch.object(vm, "running", return_value={"running": True}):
+            self.assertEqual(self.main(), 0)
+        self.assertEqual(len(list((self.root / "root/runs").iterdir())), 1)
+
+    def test_run_refuses_bad_entries_and_used_result_directories(self):
+        for entry in ("missing.ps1", "../base/vm.json"):
+            with self.assertRaisesRegex(RuntimeError, "--entry"):
+                vm.main([
+                    "--state", str(self.base), "run", "--program", str(self.program),
+                    "--entry", entry, "--results", str(self.results),
+                ])
+        self.results.mkdir()
+        (self.results / "old").write_text("x")
+        with self.assertRaisesRegex(RuntimeError, "--results"):
+            self.main()
+        self.assertEqual(self.calls, [])
+
+
 class SharedBaseLiveCheck(unittest.TestCase):
     """The live proof reads a run's result where the harness writes it."""
 
