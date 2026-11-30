@@ -1666,6 +1666,17 @@ class BalloonTarget(unittest.TestCase):
     def test_never_below_the_floor(self):
         self.assertEqual(self.target(2000, 1900), 1024)
 
+    def test_a_run_logs_one_line_about_the_balloon(self):
+        summary = {"samples": 60, "min_mib": 1793, "max_mib": 4096, "resizes": 3, "error": None}
+        self.assertEqual(
+            vm.balloon_line(summary, 4096),
+            "60 samples, guest held 1793-4096 of 4096 MiB, 3 resizes",
+        )
+        silent = dict(summary, samples=0, min_mib=None, max_mib=None, resizes=0)
+        self.assertIn("never reported", vm.balloon_line(silent, 4096))
+        failed = dict(summary, error="ConnectionResetError: gone")
+        self.assertIn("ConnectionResetError", vm.balloon_line(failed, 4096))
+
 
 class SharedBaseVM(unittest.TestCase):
     def setUp(self):

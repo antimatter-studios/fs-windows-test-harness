@@ -1310,6 +1310,18 @@ class BalloonController(threading.Thread):
         }
 
 
+def balloon_line(balloon, total):
+    """One log line for a run's balloon summary."""
+    if balloon["error"]:
+        return f"failed after {balloon['samples']} samples: {balloon['error']}"
+    if not balloon["samples"]:
+        return "no samples: the guest's balloon driver never reported its memory"
+    return (
+        f"{balloon['samples']} samples, guest held {balloon['min_mib']}"
+        f"-{balloon['max_mib']} of {total} MiB, {balloon['resizes']} resizes"
+    )
+
+
 def free_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -1425,6 +1437,9 @@ def run_once(base, args):
         summary["seconds"]["total"] = round(time.monotonic() - clock, 1)
         write_json(results / "run.json", summary)
     print(f"Run finished: exit {summary['exit_code']}; results in {results}")
+    if "balloon" in summary:
+        # A launcher pod keeps only its log, not run.json.
+        print(f"Balloon: {balloon_line(summary['balloon'], summary['memory_mib'])}")
     if summary["timed_out"]:
         return 124
     return summary["exit_code"] if summary["exit_code"] is not None else 1
