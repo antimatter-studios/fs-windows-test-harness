@@ -1542,6 +1542,68 @@ class OneJobLauncher(unittest.TestCase):
         self.assertEqual(launcher.dns_search(self.root / "missing"), [])
 
 
+prune_spec = importlib.util.spec_from_file_location(
+    "sccache_prune", Path(__file__).resolve().parents[1] / "scripts/sccache-prune.py"
+)
+pruner = importlib.util.module_from_spec(prune_spec)
+prune_spec.loader.exec_module(pruner)
+
+
+class SccachePrune(unittest.TestCase):
+    """Objects written before the cutoff go; newer ones stay."""
+
+    S3 = {"bucket": "fswth-sccache", "endpoint": "http://garage:3900", "region": "garage",
+          "key": "GKkey", "secret": "s3cr3t"}
+
+    def page(self, items, token=None):
+        rows = "".join(
+            f"<Contents><Key>{k}</Key><Size>{n}</Size><LastModified>{t}</LastModified></Contents>"
+            for k, n, t in items
+        )
+        more = f"<IsTruncated>true</IsTruncated><NextContinuationToken>{token}</NextContinuationToken>" \
+            if token else "<IsTruncated>false</IsTruncated>"
+        return (f'<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
+                f"{rows}{more}</ListBucketResult>").encode()
+
+    def run_prune(self, dry_run=False):
+        pages = [
+            self.page([("a/old", 1 << 20, "2026-11-01T00:00:00.000Z")], token="t1"),
+            self.page([("b/new", 2 << 20, "2026-11-29T00:00:00.000Z")]),
+        ]
+        calls = []
+
+        def request(s3, method, path, query=""):
+            calls.append((method, path, query))
+            return pages.pop(0) if method == "GET" else b""
+
+        now = pruner.datetime.datetime(2026, 11, 30, tzinfo=pruner.datetime.timezone.utc)
+        with patch.object(pruner, "request", side_effect=request), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            removed = pruner.prune(self.S3, 14, dry_run, now=now)
+        return removed, calls, out.getvalue()
+
+    def test_only_objects_written_before_the_cutoff_are_deleted(self):
+        removed, calls, out = self.run_prune()
+        self.assertEqual(removed, 1)
+        self.assertEqual([c for c in calls if c[0] == "DELETE"], [("DELETE", "/a/old", "")])
+        self.assertIn("continuation-token=t1", calls[1][2])
+        self.assertIn("deleted 1 objects (1 MiB)", out)
+
+    def test_a_dry_run_deletes_nothing(self):
+        removed, calls, out = self.run_prune(dry_run=True)
+        self.assertEqual(removed, 1)
+        self.assertFalse([c for c in calls if c[0] == "DELETE"])
+        self.assertIn("would delete", out)
+
+    def test_settings_take_the_endpoint_from_either_name(self):
+        env = {"SCCACHE_BUCKET": "b", "AWS_ENDPOINT_URL": "http://h:1/", "AWS_ACCESS_KEY_ID": "k",
+               "AWS_SECRET_ACCESS_KEY": "s"}
+        self.assertEqual(pruner.settings(env)["endpoint"], "http://h:1")
+        self.assertEqual(pruner.settings(env)["region"], "garage")
+        with self.assertRaisesRegex(RuntimeError, "SCCACHE_BUCKET"):
+            pruner.settings({})
+
+
 class MediaCache(unittest.TestCase):
     """fetch: local folder, then the shared S3 cache, then the source."""
 

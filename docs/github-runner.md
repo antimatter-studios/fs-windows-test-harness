@@ -122,6 +122,13 @@ service such as Garage, also set `SCCACHE_ENDPOINT`, `SCCACHE_REGION` and
 results. sccache does not cache incremental builds, so jobs should keep
 `CARGO_INCREMENTAL=0`, as CI usually does.
 
+`scripts/sccache-prune.py` keeps the bucket small. Run it daily. It deletes
+objects written more than `--days` ago (default 14). sccache never rewrites
+an entry it reads, so write age is all S3 records. An entry pruned while
+still in use is compiled once more and written again. It reads the bucket
+and key from the environment or from `--env FILE`, and `--dry-run` reports
+without deleting.
+
 ## Security
 
 The runner is registered for one job at a time and only while a copy is
