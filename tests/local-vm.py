@@ -1384,7 +1384,7 @@ class RunnerTools(unittest.TestCase):
         toolchain, runner_zip, media = vm.runner_tools_manifest("x64")
         self.assertRegex(toolchain, r"^\d+\.\d+\.\d+$")
         self.assertIn(runner_zip, media)
-        for name in ("Git-", "PowerShell-", "vs_BuildTools.exe", "rustup-init-"):
+        for name in ("Git-", "PowerShell-", "vs_BuildTools.exe", "rustup-init-", "jq-"):
             self.assertTrue(any(key.startswith(name) for key in media), name)
         for spec in media.values():
             self.assertRegex(spec["sha256"], r"^[0-9a-f]{64}$")
@@ -1392,6 +1392,16 @@ class RunnerTools(unittest.TestCase):
             self.assertTrue(spec["url"].startswith("https://"))
         with self.assertRaisesRegex(RuntimeError, "arm64"):
             vm.runner_tools_manifest("arm64")
+
+    def test_the_installer_puts_jq_on_the_machine_path_and_runs_it(self):
+        """GitHub's hosted Windows images have jq, so workflows call it bare."""
+        script = (vm.RUNNER_PAYLOAD / "tools.ps1").read_text()
+        for line in (
+            "Get-ChildItem 'jq-*-windows-amd64.exe'",
+            "Add-MachinePath 'C:\\Program Files\\jq'",
+            "& 'C:\\Program Files\\jq\\jq.exe' --version",
+        ):
+            self.assertTrue(line in script, f"tools.ps1 lacks: {line}")
 
     def test_runner_tools_installs_in_the_guest_then_saves_the_reset_point(self):
         steps = []

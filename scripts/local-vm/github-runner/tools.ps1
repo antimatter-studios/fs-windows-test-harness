@@ -116,6 +116,12 @@ $wheel = Get-ChildItem 'pyyaml-*.whl' | Select-Object -First 1
 & "$pyDir\python.exe" -m pip install --no-index --no-deps --disable-pip-version-check $wheel.FullName
 if ($LASTEXITCODE) { throw "pip install $($wheel.Name) exited with $LASTEXITCODE" }
 
+# jq, which GitHub's hosted Windows images have and workflows call bare.
+$jqExe = Get-ChildItem 'jq-*-windows-amd64.exe' | Select-Object -First 1
+New-Item -ItemType Directory -Force 'C:\Program Files\jq' | Out-Null
+Copy-Item -Force $jqExe.FullName 'C:\Program Files\jq\jq.exe'
+Add-MachinePath 'C:\Program Files\jq'
+
 # The virtio balloon driver and its service: the launcher inflates the
 # balloon into memory Windows is not using, which QEMU returns to the host,
 # and deflates it as a job needs memory (local-vm.py BalloonController).
@@ -171,6 +177,8 @@ if ($sort -ne '/usr/bin/sort') { throw "sort under bash is $sort, not /usr/bin/s
 & "$cargoBin\cargo.exe" --version
 & "$cargoBin\rustc.exe" --version
 & 'C:\Program Files\sccache\sccache.exe' --version
+& 'C:\Program Files\jq\jq.exe' --version
+if ($LASTEXITCODE) { throw "jq --version exited with $LASTEXITCODE" }
 & "$pyDir\python3.exe" -c "import sys, yaml; print('Python', sys.version.split()[0], 'PyYAML', yaml.__version__)"
 $vc = & $vswhere -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if (-not $vc) { throw 'MSVC tools are not installed' }
