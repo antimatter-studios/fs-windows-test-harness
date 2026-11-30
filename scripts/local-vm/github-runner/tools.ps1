@@ -116,6 +116,8 @@ if ($LASTEXITCODE) { throw "pip install $($wheel.Name) exited with $LASTEXITCODE
 # and deflates it as a job needs memory (local-vm.py BalloonController).
 $balloonDir = 'C:\Program Files\Balloon'
 New-Item -ItemType Directory -Force $balloonDir | Out-Null
+# A second runner-tools finds the service running, which locks blnsvr.exe.
+Stop-Service BalloonService -ErrorAction SilentlyContinue
 Copy-Item -Force (Join-Path $Dir 'balloon\*') $balloonDir
 & pnputil.exe /add-driver (Join-Path $balloonDir 'balloon.inf') /install
 if ($LASTEXITCODE -notin 0, 259, 3010) { throw "pnputil balloon.inf exited with $LASTEXITCODE" }
