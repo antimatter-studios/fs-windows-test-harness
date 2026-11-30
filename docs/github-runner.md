@@ -10,7 +10,8 @@ job. It uses [`local-vm.py run`](qemu-vm.md#run-one-program-and-throw-the-guest-
 3. The runner starts with a just-in-time (JIT) configuration: GitHub's
    single-use registration that takes one job and then unregisters itself.
 4. When the job ends the runner exits, its `_diag` logs are copied back,
-   and the copy is shut down and deleted.
+   and the copy is powered off (QEMU quits; Windows is not shut down,
+   since nothing in it is kept) and deleted.
 
 Every job gets a clean Windows. Nothing a job writes survives it.
 
