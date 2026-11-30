@@ -55,7 +55,7 @@ def main(argv=None):
         "--env-json", help="environment variable holding a JSON object of job variables"
     )
     parser.add_argument(
-        "--print-console", action="store_true", help="copy the runner's output to stdout"
+        "--print-console", action="store_true", help="copy the runner's output to stdout as it runs"
     )
     args = parser.parse_args(argv)
     jitconfig = os.environ.pop("ACTIONS_RUNNER_INPUT_JITCONFIG", "").strip()
@@ -99,11 +99,9 @@ def main(argv=None):
             command += ["--cpus", str(args.cpus)]
         if args.memory_mib:
             command += ["--memory-mib", str(args.memory_mib)]
-        code = subprocess.call(command)
-        console = args.results / "console.log"
-        if args.print_console and console.is_file():
-            sys.stdout.write(console.read_text(errors="replace"))
-        return code
+        if args.print_console:
+            command.append("--echo")
+        return subprocess.call(command)
 
 
 if __name__ == "__main__":

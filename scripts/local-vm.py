@@ -27,6 +27,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -1224,6 +1225,15 @@ if ($LASTEXITCODE) {{ exit $LASTEXITCODE }} elseif ($ok) {{ exit 0 }} else {{ ex
 """
 
 
+def copy_stream(read_fd, *outputs):
+    """Copy a pipe to every output until its writers close it."""
+    with os.fdopen(read_fd, "rb", buffering=0) as source:
+        for chunk in iter(lambda: source.read(65536), b""):
+            for output in outputs:
+                output.write(chunk)
+                output.flush()
+
+
 def free_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -1289,18 +1299,30 @@ def run_once(base, args):
                 timeout=1800)
             mark = lap("upload", mark)
             with (results / "console.log").open("wb") as log:
+                sink, tee = log, None
+                if args.echo:
+                    # As it happens, for a pod's log: a job runs for hours.
+                    read, sink = os.pipe()
+                    tee = threading.Thread(
+                        target=copy_stream, args=(read, log, sys.stdout.buffer), daemon=True
+                    )
+                    tee.start()
                 try:
                     done = ssh(
                         work,
                         GUEST_ENTRY.format(entry=args.entry.replace("/", "\\")),
                         check=False,
-                        stdout=log,
+                        stdout=sink,
                         stderr=subprocess.STDOUT,
                         timeout=args.timeout,
                     )
                     summary["exit_code"] = done.returncode
                 except subprocess.TimeoutExpired:
                     summary["timed_out"] = True
+                finally:
+                    if tee is not None:
+                        os.close(sink)
+                        tee.join(timeout=60)
             mark = lap("program", mark)
             try:
                 run([work / "bin/scp", "-q", "-r", f"fswth-local:{GUEST_RUN}/results",
@@ -1541,6 +1563,9 @@ def parse_args(argv=None):
     once.add_argument("--entry", required=True, help="PowerShell script inside --program")
     once.add_argument("--results", type=Path, required=True, help="new or empty host directory")
     once.add_argument("--timeout", type=positive, default=3600, help="program seconds")
+    once.add_argument(
+        "--echo", action="store_true", help="also copy the program's output to stdout as it runs"
+    )
     once.add_argument("--boot-timeout", type=positive, default=900)
     once.add_argument("--ssh-port", type=int, help="default: a free loopback port")
     once.add_argument("--cpus", type=positive, help="default: the base's")
