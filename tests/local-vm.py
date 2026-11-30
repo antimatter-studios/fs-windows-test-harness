@@ -801,6 +801,12 @@ class LocalVM(unittest.TestCase):
         self.assertIn("ramfb", cmd)
         self.assertIn("windows11-iot-arm64-eval.iso", " ".join(cmd))
 
+    def test_x64_boot_does_not_add_an_implicit_cdrom(self):
+        self.config.update(arch="x64", accelerator="kvm")
+        with patch.object(vm, "runtime_dir", return_value=self.state):
+            cmd = vm.qemu_command(self.state, self.config)
+        self.assertIn("-nodefaults", cmd)
+
     def test_x86_64_launch_skips_the_arm64_memory_policy_launcher(self):
         with patch.object(vm.platform, "system", return_value="Linux"):
             self.assertEqual(
