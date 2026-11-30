@@ -1,0 +1,5 @@
+### Added
+
+- **`local-vm.py runner-tools` installs what GitHub jobs expect into the base.** That is Git for Windows (bash on `PATH`), PowerShell 7, the Visual Studio C++ Build Tools, rustup with the pinned Rust toolchain, and the actions runner, all pinned by SHA-256 in `scripts/local-vm/github-runner/tools.json`. It then saves the result as the reset point. Jobs no longer download the runner. (#85)
+- **`local-vm.py publish-base TARGET` publishes the stopped base for launcher pods.** It writes a readable copy to `TARGET/<timestamp>` and points `TARGET/current` at it. (#85)
+- **The `vm-runner` image runs one GitHub job per pod in a throwaway guest.** It is published as `ghcr.io/antimatter-studios/fswth-vm-runner`. `github-runner-once.py` now reads ARC's `ACTIONS_RUNNER_INPUT_JITCONFIG`, and passes the pod's job-started hooks (`--hooks`), the jobs' environment (`--env-json`) and the host's DNS search list into the guest. With `--print-console` it prints the runner's output to the pod log. (#85)

@@ -259,11 +259,23 @@ def qmp(state, command, arguments=None):
             return result["return"]
 
 
+# What running() reports while QEMU is exiting: its monitor socket still exists
+# but resets or closes the connection. The process may still be writing the
+# overlay, so this is not "stopped": callers that wait for None keep waiting.
+EXITING = {"status": "exiting", "running": False}
+
+
 def running(state):
     try:
         return qmp(state, "query-status")
     except (FileNotFoundError, ConnectionRefusedError):
         return None
+    except (ConnectionResetError, BrokenPipeError, json.JSONDecodeError):
+        return dict(EXITING)
+    except RuntimeError as exc:
+        if "QMP closed" in str(exc):
+            return dict(EXITING)
+        raise
 
 
 def verify(path, spec):
@@ -1216,6 +1228,95 @@ def run_once(base, args):
 
 
 
+RUNNER_PAYLOAD = RESOURCES / "github-runner"
+GUEST_TOOLS = "C:/fswth-tools"
+
+
+def runner_tools_manifest(arch):
+    """The pinned build tools and actions runner for one guest architecture."""
+    tools = json.loads((RUNNER_PAYLOAD / "tools.json").read_text())
+    if arch not in tools:
+        raise RuntimeError(f"No runner tools are pinned for {arch} guests yet")
+    runner = json.loads((RUNNER_PAYLOAD / "runner.json").read_text())[arch]
+    media = dict(tools[arch]["media"])
+    runner_zip = runner["url"].rsplit("/", 1)[1]
+    media[runner_zip] = {key: runner[key] for key in ("bytes", "sha256", "url")}
+    return tools[arch]["rust_toolchain"], runner_zip, media
+
+
+def runner_tools(state, config):
+    """Install Git, PowerShell 7, MSVC, Rust and the actions runner into the
+    base, then make that the reset point."""
+    writable_base(config)
+    if not config["provisioned"]:
+        raise RuntimeError("runner-tools needs a provisioned VM")
+    toolchain, runner_zip, media = runner_tools_manifest(guest_arch(config))
+    fetch(state / "media", media)
+    if running(state) is None:
+        up(state, config)
+    wait_ready(state, 900)
+    with (state / "runner-tools.log").open("a") as log:
+        ssh(state, f"New-Item -ItemType Directory -Force {GUEST_TOOLS} | Out-Null",
+            stdout=log, stderr=subprocess.STDOUT, timeout=120)
+        run([state / "bin/scp", "-q", *(state / "media" / name for name in media),
+             RUNNER_PAYLOAD / "tools.ps1", f"fswth-local:{GUEST_TOOLS}/"],
+            stdout=log, stderr=subprocess.STDOUT, timeout=1800)
+        ssh(
+            state,
+            f"& {GUEST_TOOLS}/tools.ps1 -RustToolchain {toolchain} -RunnerZip {runner_zip}"
+            "; if (-not $?) { exit 1 }",
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            timeout=7200,
+        )
+        ssh(state, f"Remove-Item -Recurse -Force {GUEST_TOOLS}",
+            stdout=log, stderr=subprocess.STDOUT, timeout=300)
+    down(state, 1800, config, keep=True)
+    config["runner_tools"] = {"rust": toolchain, "runner": runner_zip, "media": sorted(media)}
+    write_json(state / "vm.json", config)
+    print(f"Runner tools installed and saved; log: {state / 'runner-tools.log'}")
+
+
+def publish_base(state, config, target):
+    """Copy the stopped, provisioned base to target/<stamp> for launcher pods
+    (docs/github-runner.md) and point target/current at it. Readable by
+    everyone, because a pod's user namespace maps the host's owner away; the
+    SSH key only reaches guests on a pod's own loopback. Older copies stay
+    until removed, since running pods still read them."""
+    if not config["provisioned"] or config.get("base_state"):
+        raise RuntimeError("publish-base needs an original, provisioned base")
+    if running(state) is not None:
+        raise RuntimeError("publish-base needs the base stopped (down first)")
+    target = target.expanduser().resolve()
+    target.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    temp = target / f".{stamp}.tmp"
+    temp.mkdir(mode=0o755)
+    try:
+        for name in (BASE_DISK, BASE_VARS, "uefi-code.fd", "ssh-key"):
+            shutil.copyfile(state / name, temp / name)
+            (temp / name).chmod(0o644)
+        published = {
+            key: config[key]
+            for key in ("version", "arch", "accelerator", "cpus", "memory_mib",
+                        "ssh_port", "install_started", "provisioned", "runner_tools")
+            if key in config
+        }
+        published["disk"] = "overlay"
+        write_json(temp / "vm.json", published)
+        (temp / "vm.json").chmod(0o644)
+        temp.chmod(0o755)
+        temp.rename(target / stamp)
+    except BaseException:
+        shutil.rmtree(temp, ignore_errors=True)
+        raise
+    link = target / ".current.tmp"
+    link.unlink(missing_ok=True)
+    link.symlink_to(stamp)
+    link.replace(target / "current")
+    print(f"Published {target / stamp}; {target / 'current'} points at it")
+
+
 @contextlib.contextmanager
 def keep_awake(action):
     # A Mac idle-sleeps on a timer, and a sleeping host freezes the guest:
@@ -1313,6 +1414,14 @@ def parse_args(argv=None):
     sub.add_parser(
         "provision", help="activate evaluation and install WinFsp after Windows setup"
     )
+    sub.add_parser(
+        "runner-tools",
+        help="install Git, pwsh 7, MSVC, Rust and the actions runner into the base",
+    )
+    publish = sub.add_parser(
+        "publish-base", help="copy the stopped base for launcher pods: TARGET/<stamp>, TARGET/current"
+    )
+    publish.add_argument("target", type=Path)
     sub.add_parser(
         "share-driver",
         help="once, on a guest started with up --share: install virtio-fs as Z:",
@@ -1413,6 +1522,10 @@ def main(argv=None):
             wait_ready(state, args.timeout)
         elif args.action == "provision":
             provision(state, config)
+        elif args.action == "publish-base":
+            publish_base(state, config, args.target)
+        elif args.action == "runner-tools":
+            runner_tools(state, config)
         elif args.action == "share-driver":
             if not config["provisioned"] or current_share(state) is None:
                 raise RuntimeError(

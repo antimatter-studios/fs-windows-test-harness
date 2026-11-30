@@ -3,11 +3,13 @@
   "x64": {
     "version": "2.338.2",
     "url": "https://github.com/actions/runner/releases/download/v2.338.2/actions-runner-win-x64-2.338.2.zip",
-    "sha256": "a1f17aa987fc8158bc7521d284912267a0d01b7c2c4684b33c86783b5e8221cc"
+    "sha256": "a1f17aa987fc8158bc7521d284912267a0d01b7c2c4684b33c86783b5e8221cc",
+    "bytes": 104210683
   },
   "arm64": {
     "version": "2.338.2",
     "url": "https://github.com/actions/runner/releases/download/v2.338.2/actions-runner-win-arm64-2.338.2.zip",
-    "sha256": "0790e3f586c2c5388ed8e293e7cef01bd0e8a2c5c68dd0a628f848b61da4b3a7"
+    "sha256": "0790e3f586c2c5388ed8e293e7cef01bd0e8a2c5c68dd0a628f848b61da4b3a7",
+    "bytes": 95289164
   }
 }
