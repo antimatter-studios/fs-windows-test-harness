@@ -1,0 +1,4 @@
+### Fixed
+
+- **`shell: bash` steps and `.sh` job hooks get GNU tools in the guest.** `runner-tools` put only Git's `usr\bin` on PATH. The runner then started `usr\bin\bash.exe`, which keeps System32 ahead of `/usr/bin`, so `sort` was Windows' `sort.exe` and the cluster pool's fork check failed every job ("-rVThe system cannot find the file specified"). `Git\bin` now comes before `Git\usr\bin`, as on GitHub's hosted Windows runner, and the install checks that bash's `sort` is `/usr/bin/sort`.
+- **A launcher pod's log shows the job as it runs.** The `vm-runner` image runs Python unbuffered, and `local-vm.py run --echo` (which `github-runner-once.py --print-console` uses) copies the program's output to stdout as it arrives as well as to `console.log`. Idle and running pods previously logged nothing until the launcher exited.

@@ -18,6 +18,13 @@ function Invoke-Installer([string]$Path, [string[]]$Arguments, [int[]]$Ok = @(0)
     if ($process.ExitCode -notin $Ok) { throw "$Path exited with $($process.ExitCode)" }
 }
 
+function Remove-MachinePath([string]$Entry) {
+    $path = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+    $kept = ($path -split ';') | Where-Object { $_ -and $_ -ne $Entry }
+    [Environment]::SetEnvironmentVariable('Path', ($kept -join ';'), 'Machine')
+    $env:Path = (($env:Path -split ';') | Where-Object { $_ -and $_ -ne $Entry }) -join ';'
+}
+
 function Add-MachinePath([string]$Entry) {
     $path = [Environment]::GetEnvironmentVariable('Path', 'Machine')
     if (($path -split ';') -notcontains $Entry) {
@@ -38,7 +45,14 @@ if ((Test-Path $gitExe) -and ((& $gitExe --version) -match [regex]::Escape($gitV
 Invoke-Installer $git.FullName @('/VERYSILENT', '/NORESTART', '/NOCANCEL', '/SP-',
     '/SUPPRESSMSGBOXES', '/o:PathOption=CmdTools')
 }
+# Git\bin before Git\usr\bin, as GitHub's hosted Windows runner has it: the
+# runner then starts `shell: bash` (and .sh job hooks) with Git\bin\bash.exe,
+# which puts /usr/bin ahead of System32. usr\bin\bash.exe does not, and
+# under it `sort -rV` ran Windows' sort.exe ("The system cannot find the file
+# specified") and broke the fork check on the first cluster job (2026-11-30).
 Add-MachinePath 'C:\Program Files\Git\cmd'
+Remove-MachinePath 'C:\Program Files\Git\usr\bin'
+Add-MachinePath 'C:\Program Files\Git\bin'
 Add-MachinePath 'C:\Program Files\Git\usr\bin'
 & 'C:\Program Files\Git\cmd\git.exe' config --system core.longpaths true
 
@@ -111,6 +125,15 @@ Add-MpPreference -ExclusionPath 'C:\actions-runner', "$env:USERPROFILE\.cargo",
 Write-Output '== installed'
 & 'C:\Program Files\Git\cmd\git.exe' --version
 & 'C:\Program Files\Git\usr\bin\bash.exe' --version | Select-Object -First 1
+# The bash a job gets is Git\bin's, and its sort is GNU sort.
+$bash = (Get-Command bash.exe).Source
+"bash on PATH: $bash"
+if ($bash -ne 'C:\Program Files\Git\bin\bash.exe') { throw "bash on PATH is $bash, not Git\bin\bash.exe" }
+# No inner double quotes: Windows PowerShell 5.1 strips them from a native
+# command's arguments.
+$sort = & $bash -c 'command -v sort'
+"sort under bash: $sort"
+if ($sort -ne '/usr/bin/sort') { throw "sort under bash is $sort, not /usr/bin/sort" }
 & 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
 & "$cargoBin\cargo.exe" --version
 & "$cargoBin\rustc.exe" --version

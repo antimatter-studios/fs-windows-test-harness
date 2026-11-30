@@ -1470,9 +1470,7 @@ class OneJobLauncher(unittest.TestCase):
             seen["job"] = json.loads((program / "job.json").read_text())
             seen["hooks"] = sorted(p.name for p in (program / "hooks").iterdir()) \
                 if (program / "hooks").exists() else None
-            results = Path(command[command.index("--results") + 1])
-            results.mkdir(parents=True, exist_ok=True)
-            (results / "console.log").write_text("runner output\n")
+            seen["echo"] = "--echo" in command
             return 0
 
         status = subprocess.CompletedProcess([], 0, stdout=json.dumps({"state": str(self.state)}))
@@ -1500,7 +1498,7 @@ class OneJobLauncher(unittest.TestCase):
         self.assertEqual(seen["job"]["dns_search"], ["ns.svc.cluster.local", "svc.cluster.local"])
         self.assertEqual(seen["hooks"], ["job-started.sh"])
         self.assertNotIn("ACTIONS_RUNNER_INPUT_JITCONFIG", os.environ)
-        self.assertIn("runner output", out)
+        self.assertTrue(seen["echo"], "--print-console streams the runner's output")
 
     def test_without_a_jit_config_it_refuses(self):
         with self.assertRaisesRegex(RuntimeError, "JIT configuration"):
@@ -1892,6 +1890,30 @@ class RunOnce(unittest.TestCase):
         )
         self.assertEqual(list((self.root / "root/runs").iterdir()), [])
         self.assertEqual(vm.load_config(self.base)["ssh_port"], 22260)
+
+    def test_echo_copies_the_output_to_stdout_and_the_console_log(self):
+        def ssh(state, command, **kwargs):
+            if "FSWTH_RESULTS" in command:
+                os.write(kwargs["stdout"], b"live line\n")
+            return subprocess.CompletedProcess([], 0)
+
+        stdout = io.BytesIO()
+        fake = MagicMock(buffer=stdout)
+        with (
+            patch.object(vm, "ssh", side_effect=ssh),
+            patch.object(vm, "run"),
+            patch.object(vm.sys, "stdout", fake),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(
+                vm.main([
+                    "--state", str(self.base), "run", "--program", str(self.program),
+                    "--entry", "test.ps1", "--results", str(self.results), "--echo",
+                ]),
+                0,
+            )
+        self.assertEqual(stdout.getvalue(), b"live line\n")
+        self.assertEqual((self.results / "console.log").read_bytes(), b"live line\n")
 
     def test_the_programs_exit_code_is_the_runs(self):
         self.assertEqual(self.main(ssh_result=3), 3)

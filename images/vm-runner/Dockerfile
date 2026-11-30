@@ -10,6 +10,8 @@ RUN apt-get update \
 COPY scripts /opt/fswth/scripts
 # Run state (the overlay disk) lives under $HOME: the pod's work volume.
 ENV HOME=/work
+# Progress reaches the pod log as it happens, not when the launcher exits.
+ENV PYTHONUNBUFFERED=1
 WORKDIR /work
 ENTRYPOINT ["python3", "/opt/fswth/scripts/github-runner-once.py", "--state", "/base", \
             "--results", "/work/results", "--print-console"]
