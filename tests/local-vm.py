@@ -1765,7 +1765,7 @@ class BalloonTarget(unittest.TestCase):
 class BalloonControllerErrors(unittest.TestCase):
     """A busy host's QMP timeout skips one sample; it does not end the controller."""
 
-    def controller(self, replies):
+    def controller(self, replies, ticks=20):
         def qmp(state, command, arguments=None):
             reply = replies.pop(0) if replies else {}
             if isinstance(reply, BaseException):
@@ -1773,7 +1773,7 @@ class BalloonControllerErrors(unittest.TestCase):
             return reply
 
         balloon = vm.BalloonController(Path("/nonexistent"), 4096, interval=0)
-        ticks = iter([False] * 20 + [True])
+        ticks = iter([False] * ticks + [True])
         balloon.stop = MagicMock(wait=lambda timeout: next(ticks))
         with patch.object(vm, "qmp", side_effect=qmp):
             balloon.run()
@@ -1782,11 +1782,12 @@ class BalloonControllerErrors(unittest.TestCase):
     def test_one_timeout_is_skipped_and_sampling_goes_on(self):
         stats = {"stats": {"stat-available-memory": 3000 * vm.MIB}}
         replies = [{}, TimeoutError("timed out")] + [stats, {"actual": 4096 * vm.MIB}, {}] * 5
-        balloon = self.controller(replies)
+        # One tick fails, the next five sample, then the run ends.
+        balloon = self.controller(replies, ticks=6)
         summary = balloon.summary()
         self.assertIsNone(summary["error"])
         self.assertEqual(summary["skipped"], 1)
-        self.assertGreater(summary["samples"], 0)
+        self.assertEqual(summary["samples"], 5)
         self.assertIn("1 samples skipped", vm.balloon_line(summary, 4096))
 
     def test_a_monitor_that_keeps_failing_ends_the_controller(self):
