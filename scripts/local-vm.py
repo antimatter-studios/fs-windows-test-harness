@@ -1156,6 +1156,26 @@ def down(state, timeout, config=None, keep=False):
     raise TimeoutError("Windows did not shut down; left running, no forced kill")
 
 
+def power_off(state, timeout=30):
+    """Stop a throwaway guest at once: QEMU quits without shutting Windows down.
+
+    Only for a copy that is deleted next, never a base or a guest kept with
+    down: Windows records the stop as an unexpected shutdown.
+    """
+    try:
+        qmp(state, "quit")
+    except (ConnectionResetError, BrokenPipeError, json.JSONDecodeError, RuntimeError):
+        pass  # QEMU closed the monitor as it exited
+    except (FileNotFoundError, ConnectionRefusedError):
+        return  # already stopped
+    deadline = time.monotonic() + timeout
+    while running(state) is not None:
+        if time.monotonic() > deadline:
+            raise TimeoutError("QEMU did not quit")
+        time.sleep(0.2)
+    stop_virtiofsd(state)
+
+
 def share_driver(state, config):
     """Install virtio-win's virtio-fs driver and service in the guest."""
     drivers = ARCHES[guest_arch(config)]["drivers"]
@@ -1427,7 +1447,9 @@ def run_once(base, args):
                 balloon.stop.set()
                 balloon.join(timeout=30)
                 summary["balloon"] = balloon.summary()
-            down(work, 180, config)
+            # The copy is thrown away, so nothing in it needs a clean
+            # shutdown: Windows took about 24 s of every run to shut down.
+            power_off(work)
             lap("shutdown", mark)
     finally:
         if config is not None and running(work) is not None:

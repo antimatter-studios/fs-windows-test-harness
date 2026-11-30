@@ -1678,6 +1678,41 @@ class BalloonTarget(unittest.TestCase):
         self.assertIn("ConnectionResetError", vm.balloon_line(failed, 4096))
 
 
+class PowerOff(unittest.TestCase):
+    """A throwaway copy stops at once, without a Windows shutdown."""
+
+    def test_qemu_quits_and_the_call_returns_once_it_is_gone(self):
+        states = [{"status": "running"}, dict(vm.EXITING), None]
+        calls = []
+        with (
+            patch.object(vm, "qmp", side_effect=lambda state, cmd, args=None: calls.append(cmd) or {}),
+            patch.object(vm, "running", side_effect=lambda state: states.pop(0)),
+            patch.object(vm, "stop_virtiofsd", side_effect=lambda state: calls.append("virtiofsd")),
+            patch.object(vm.time, "sleep"),
+        ):
+            vm.power_off(Path("/nonexistent"))
+        self.assertEqual(calls, ["quit", "virtiofsd"])
+        self.assertEqual(states, [])
+
+    def test_a_monitor_that_closes_as_qemu_exits_is_not_an_error(self):
+        with (
+            patch.object(vm, "qmp", side_effect=ConnectionResetError),
+            patch.object(vm, "running", return_value=None),
+            patch.object(vm, "stop_virtiofsd"),
+        ):
+            vm.power_off(Path("/nonexistent"))
+
+    def test_a_qemu_that_will_not_quit_is_reported(self):
+        with (
+            patch.object(vm, "qmp", return_value={}),
+            patch.object(vm, "running", return_value={"status": "running"}),
+            patch.object(vm.time, "sleep"),
+            patch.object(vm.time, "monotonic", side_effect=[0, 0, 100]),
+        ):
+            with self.assertRaises(TimeoutError):
+                vm.power_off(Path("/nonexistent"))
+
+
 class SharedBaseVM(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="fswth-shared-test-")
@@ -1875,7 +1910,7 @@ class RunOnce(unittest.TestCase):
             ("keep_awake", lambda action: contextlib.nullcontext()),
             ("up", lambda state, config: self.calls.append("up")),
             ("wait_ready", lambda state, timeout: self.calls.append("wait")),
-            ("down", lambda state, timeout, config: self.calls.append("down")),
+            ("power_off", lambda state: self.calls.append("power_off")),
             ("running", lambda state: None),
         ):
             patcher = patch.object(vm, name, value)
@@ -1918,7 +1953,7 @@ class RunOnce(unittest.TestCase):
         self.assertEqual(self.main(), 0)
         steps = [call.split(" ")[0] for call in self.calls]
         self.assertEqual(
-            steps, ["up", "wait", "ssh", "scp", "ssh", "program", "scp", "down"]
+            steps, ["up", "wait", "ssh", "scp", "ssh", "program", "scp", "power_off"]
         )
         upload, collect = (c for c in self.calls if c.startswith("scp"))
         self.assertIn(f"{self.program} fswth-local:C:/fswth-run/program", upload)
@@ -1961,7 +1996,7 @@ class RunOnce(unittest.TestCase):
     def test_the_programs_exit_code_is_the_runs(self):
         self.assertEqual(self.main(ssh_result=3), 3)
         self.assertEqual(self.summary()["exit_code"], 3)
-        self.assertIn("down", self.calls)
+        self.assertIn("power_off", self.calls)
 
     def test_a_timed_out_program_is_still_collected_and_shut_down(self):
         self.assertEqual(
@@ -1970,7 +2005,7 @@ class RunOnce(unittest.TestCase):
         )
         self.assertTrue(self.summary()["timed_out"])
         self.assertTrue(self.summary()["collected"])
-        self.assertEqual(self.calls[-1], "down")
+        self.assertEqual(self.calls[-1], "power_off")
 
     def test_a_failed_collection_is_reported_not_fatal(self):
         def scp(argv):
@@ -1979,7 +2014,7 @@ class RunOnce(unittest.TestCase):
 
         self.assertEqual(self.main(scp=scp), 0)
         self.assertFalse(self.summary()["collected"])
-        self.assertEqual(self.calls[-1], "down")
+        self.assertEqual(self.calls[-1], "power_off")
 
     def test_a_guest_left_running_keeps_its_state_for_inspection(self):
         with patch.object(vm, "running", return_value={"running": True}):
