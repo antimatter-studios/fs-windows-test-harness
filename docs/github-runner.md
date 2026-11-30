@@ -36,13 +36,54 @@ command's exit status is the runner's; `--results` holds `console.log`
 
 ## What the guest has
 
-The guest is the harness base: Windows 11 IoT Enterprise LTSC, Windows
-PowerShell 5.1, OpenSSH and WinFsp. It does not have Git, PowerShell 7,
-compilers or Rust: GitHub's hosted `windows-latest` image installs hundreds of
-tools that this guest does not. `actions/checkout` works without Git (it
-downloads the commit through the REST API); jobs use `shell: powershell`.
-A job that needs more installs it, or the base gains it once (`up`, install,
-`down --save`) so that every later copy starts with it.
+The harness base is Windows 11 IoT Enterprise LTSC, Windows PowerShell 5.1,
+OpenSSH and WinFsp. `runner-tools` adds what GitHub jobs expect from
+`windows-latest`, once, into the base:
+
+```sh
+python3 scripts/local-vm.py runner-tools
+```
+
+It installs the pinned tools in `scripts/local-vm/github-runner/tools.json`:
+
+- Git for Windows, with its Unix tools on `PATH` (so `shell: bash` works) and `core.longpaths`.
+- PowerShell 7 (`shell: pwsh`).
+- Visual Studio Build Tools with the C++ workload: MSVC and the Windows SDK.
+- rustup with the pinned toolchain plus clippy and rustfmt, for the test account the runner uses.
+- The pinned actions runner, unpacked at `C:\actions-runner`, so jobs don't download it.
+- Defender exclusions for the runner, cargo and rustup folders.
+
+It then saves the result as the reset point (`down --save`). Each download
+goes through `fetch`, so it is verified against its pinned hash and taken from
+the shared media cache when there is one. The Build Tools bootstrapper fetches
+its components from Microsoft at install time. Anything else a job needs, it
+installs itself.
+
+## Running jobs from a cluster
+
+An Actions Runner Controller pool can run every job in a throwaway guest:
+pulumi-pipeline-runners' `GithubRunnerPool.vm`. Each runner pod is a launcher.
+
+**Image:** `images/vm-runner`, published as
+`ghcr.io/antimatter-studios/fswth-vm-runner` by `vm-runner-image.yml`. It holds
+QEMU, the harness scripts and `github-runner-once.py` as its entrypoint.
+
+**What the pod provides:**
+- `/base`, a read-only copy of a provisioned base, published on the node with
+  `python3 scripts/local-vm.py publish-base /var/lib/fswth/x64`. That writes
+  `<target>/<timestamp>` and moves `<target>/current` to it. Running pods keep
+  the copy they started with, so remove old copies only once no pod uses them.
+- `/dev/kvm`, from a device plugin.
+- `/work`, a bounded `emptyDir` for the overlay disk.
+- `ACTIONS_RUNNER_INPUT_JITCONFIG`, set by ARC.
+
+**What the launcher does with them:**
+- It passes the pod's job-started hooks (`--hooks`, copied to
+  `C:\fswth-hooks`) and the jobs' environment (`--env-json`, a JSON object in
+  an environment variable) into the guest.
+- The guest takes the pod's DNS search list, so cluster service names resolve.
+- When the job ends, it prints the runner's output to the pod log and exits
+  with the runner's status.
 
 ## Security
 

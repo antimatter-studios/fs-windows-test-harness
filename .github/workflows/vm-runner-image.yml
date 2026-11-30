@@ -1,0 +1,33 @@
+# Publishes the launcher image ARC pods use to run a job in the Windows guest
+# (images/vm-runner, docs/github-runner.md).
+name: vm-runner-image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - images/vm-runner/**
+      - scripts/**
+      - .github/workflows/vm-runner-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Log in to ghcr.io
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Build and push
+        run: |
+          image=ghcr.io/antimatter-studios/fswth-vm-runner
+          tag=$(git rev-parse --short=12 HEAD)
+          docker build -f images/vm-runner/Dockerfile -t "$image:$tag" -t "$image:latest" .
+          docker push "$image:$tag"
+          docker push "$image:latest"
+          echo "Pushed $image:$tag" >> "$GITHUB_STEP_SUMMARY"

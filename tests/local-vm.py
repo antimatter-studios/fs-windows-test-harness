@@ -182,6 +182,22 @@ class LocalVM(unittest.TestCase):
         path.write_bytes(b"good")
         self.assertTrue(vm.verify(path, expected))
 
+    def test_a_qemu_that_is_exiting_is_not_reported_stopped(self):
+        # 2026-11-30, Ryzen: Windows shut down, QEMU reset the monitor
+        # connection while exiting, and `down --save` died on the error
+        # before saving.
+        for error in (ConnectionResetError(104, "reset"), BrokenPipeError(),
+                      json.JSONDecodeError("x", "", 0), RuntimeError("QMP closed before responding")):
+            with patch.object(vm, "qmp", side_effect=error):
+                self.assertEqual(vm.running(self.state), vm.EXITING)
+        with patch.object(vm, "qmp", side_effect=ConnectionRefusedError()):
+            self.assertIsNone(vm.running(self.state))
+        with (
+            patch.object(vm, "qmp", side_effect=RuntimeError("QMP query-status: boom")),
+            self.assertRaisesRegex(RuntimeError, "boom"),
+        ):
+            vm.running(self.state)
+
     def test_bad_cache_never_downloads_over_existing_file(self):
         (self.state / "image.iso").write_bytes(b"bad")
         with (
@@ -1334,6 +1350,161 @@ class LocalVM(unittest.TestCase):
         self.assertEqual(order, ["stop", "save"])
         self.assertFalse((self.state / vm.RUN_DISK).exists())
         self.assertFalse((self.state / vm.RUN_VARS).exists())
+
+
+class RunnerTools(unittest.TestCase):
+    """runner-tools, publish-base and the one-job launcher's inputs."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="fswth-tools-test-")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.state = self.root / "x64"
+        self.state.mkdir()
+        self.config = {
+            "version": 1, "arch": "x64", "cpus": 4, "memory_mib": 4096, "ssh_port": 22260,
+            "accelerator": "kvm", "install_started": True, "provisioned": True,
+            "disk": "overlay",
+        }
+        vm.write_json(self.state / "vm.json", self.config)
+        for name in (vm.BASE_DISK, vm.BASE_VARS, "uefi-code.fd", "ssh-key"):
+            (self.state / name).write_bytes(name.encode())
+            (self.state / name).chmod(0o600)
+
+    def test_every_pinned_tool_and_the_runner_are_hashed(self):
+        toolchain, runner_zip, media = vm.runner_tools_manifest("x64")
+        self.assertRegex(toolchain, r"^\d+\.\d+\.\d+$")
+        self.assertIn(runner_zip, media)
+        for name in ("Git-", "PowerShell-", "vs_BuildTools.exe", "rustup-init-"):
+            self.assertTrue(any(key.startswith(name) for key in media), name)
+        for spec in media.values():
+            self.assertRegex(spec["sha256"], r"^[0-9a-f]{64}$")
+            self.assertGreater(spec["bytes"], 0)
+            self.assertTrue(spec["url"].startswith("https://"))
+        with self.assertRaisesRegex(RuntimeError, "arm64"):
+            vm.runner_tools_manifest("arm64")
+
+    def test_runner_tools_installs_in_the_guest_then_saves_the_reset_point(self):
+        steps = []
+        with (
+            patch.object(vm, "fetch", side_effect=lambda media, manifest: steps.append("fetch")),
+            patch.object(vm, "running", return_value=None),
+            patch.object(vm, "up", side_effect=lambda state, config: steps.append("up")),
+            patch.object(vm, "wait_ready", side_effect=lambda state, t: steps.append("wait")),
+            patch.object(vm, "ssh", side_effect=lambda state, command, **k: steps.append(
+                "install" if "tools.ps1" in command else "ssh")),
+            patch.object(vm, "run", side_effect=lambda argv, **k: steps.append("scp")),
+            patch.object(vm, "down", side_effect=lambda state, t, config, keep: steps.append(
+                f"down keep={keep}")),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            vm.runner_tools(self.state, dict(self.config))
+        self.assertEqual(
+            steps, ["fetch", "up", "wait", "ssh", "scp", "install", "ssh", "down keep=True"]
+        )
+        self.assertIn("runner_tools", vm.load_config(self.state))
+
+    def test_runner_tools_refuses_an_instance(self):
+        with self.assertRaisesRegex(RuntimeError, "Shared-base"):
+            vm.runner_tools(self.state, dict(self.config, base_state="/elsewhere"))
+
+    def test_publish_base_copies_a_readable_base_and_moves_current(self):
+        target = self.root / "published"
+        with (
+            patch.object(vm, "running", return_value=None),
+            patch.object(vm.time, "strftime", side_effect=["20261130T000000Z", "20261130T010000Z"]),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            vm.publish_base(self.state, dict(self.config, runner_tools={"rust": "1.95.0"}), target)
+            first = (target / "current").resolve()
+            vm.publish_base(self.state, self.config, target)
+        self.assertEqual(first.name, "20261130T000000Z")
+        self.assertEqual((target / "current").resolve().name, "20261130T010000Z")
+        self.assertTrue(first.is_dir())
+        current = target / "current"
+        for name in (vm.BASE_DISK, vm.BASE_VARS, "uefi-code.fd", "ssh-key", "vm.json"):
+            self.assertEqual((current / name).stat().st_mode & 0o777, 0o644, name)
+        published = json.loads((first / "vm.json").read_text())
+        self.assertEqual(published["runner_tools"], {"rust": "1.95.0"})
+        self.assertNotIn("media", published)
+        self.assertEqual([p.name for p in target.iterdir() if p.name.startswith(".")], [])
+
+    def test_publish_base_needs_the_base_stopped(self):
+        with (
+            patch.object(vm, "running", return_value={"running": True}),
+            self.assertRaisesRegex(RuntimeError, "stopped"),
+        ):
+            vm.publish_base(self.state, self.config, self.root / "published")
+
+
+launcher_spec = importlib.util.spec_from_file_location(
+    "github_runner_once", Path(__file__).resolve().parents[1] / "scripts/github-runner-once.py"
+)
+launcher = importlib.util.module_from_spec(launcher_spec)
+launcher_spec.loader.exec_module(launcher)
+
+
+class OneJobLauncher(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="fswth-launcher-test-")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.state = self.root / "base"
+        self.state.mkdir()
+        (self.state / "vm.json").write_text(json.dumps({"arch": "x64"}))
+        self.hooks = self.root / "hooks"
+        self.hooks.mkdir()
+        (self.hooks / "job-started.sh").write_text("#!/bin/bash\n")
+
+    def launch(self, env, *extra):
+        seen = {}
+
+        def call(command):
+            program = Path(command[command.index("--program") + 1])
+            seen["job"] = json.loads((program / "job.json").read_text())
+            seen["hooks"] = sorted(p.name for p in (program / "hooks").iterdir()) \
+                if (program / "hooks").exists() else None
+            results = Path(command[command.index("--results") + 1])
+            results.mkdir(parents=True, exist_ok=True)
+            (results / "console.log").write_text("runner output\n")
+            return 0
+
+        status = subprocess.CompletedProcess([], 0, stdout=json.dumps({"state": str(self.state)}))
+        with (
+            patch.dict(os.environ, env, clear=False),
+            patch.object(launcher.subprocess, "run", return_value=status),
+            patch.object(launcher.subprocess, "call", side_effect=call),
+            patch.object(launcher, "dns_search", return_value=["ns.svc.cluster.local", "svc.cluster.local"]),
+            patch.object(launcher.sys, "stdin", io.StringIO("")),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+        ):
+            code = launcher.main(["--results", str(self.root / "results"), *extra])
+        return code, seen, out.getvalue()
+
+    def test_arc_jit_config_hooks_env_and_dns_reach_the_guest(self):
+        code, seen, out = self.launch(
+            {"ACTIONS_RUNNER_INPUT_JITCONFIG": "jit-from-arc",
+             "FSWTH_GUEST_ENV": json.dumps({"RUNNER_GATE_URL": "http://gate.ns.svc:8080"})},
+            "--hooks", str(self.hooks), "--env-json", "FSWTH_GUEST_ENV", "--print-console",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(seen["job"]["jitconfig"], "jit-from-arc")
+        self.assertEqual(seen["job"]["env"], {"RUNNER_GATE_URL": "http://gate.ns.svc:8080"})
+        self.assertEqual(seen["job"]["hook"], "job-started.sh")
+        self.assertEqual(seen["job"]["dns_search"], ["ns.svc.cluster.local", "svc.cluster.local"])
+        self.assertEqual(seen["hooks"], ["job-started.sh"])
+        self.assertNotIn("ACTIONS_RUNNER_INPUT_JITCONFIG", os.environ)
+        self.assertIn("runner output", out)
+
+    def test_without_a_jit_config_it_refuses(self):
+        with self.assertRaisesRegex(RuntimeError, "JIT configuration"):
+            self.launch({})
+
+    def test_dns_search_reads_the_last_search_line(self):
+        resolv = self.root / "resolv.conf"
+        resolv.write_text("nameserver 10.43.0.10\nsearch a.svc.cluster.local svc.cluster.local\noptions ndots:5\n")
+        self.assertEqual(launcher.dns_search(resolv), ["a.svc.cluster.local", "svc.cluster.local"])
+        self.assertEqual(launcher.dns_search(self.root / "missing"), [])
 
 
 class SharedBaseVM(unittest.TestCase):

@@ -1,0 +1,28 @@
+{
+  "note": "Build tools `local-vm.py runner-tools` installs into a provisioned base, so GitHub jobs find what windows-latest would give them. Every download is pinned by size and SHA-256. The actions runner itself comes from runner.json. Visual Studio Build Tools' bootstrapper is pinned; the components it fetches come from Microsoft at install time.",
+  "x64": {
+    "rust_toolchain": "1.95.0",
+    "media": {
+      "Git-2.56.1-64-bit.exe": {
+        "bytes": 66870448,
+        "sha256": "c330c72e10b408cc39994bfefdb63542b0d93d21699325c3e0bd874af8a5a559",
+        "url": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.1/Git-2.56.1-64-bit.exe"
+      },
+      "PowerShell-7.7.0-win-x64.zip": {
+        "bytes": 115330228,
+        "sha256": "7c74e03b20a75b59715847439d046a6214b1863ee79b187872980f139bb4a05f",
+        "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.7.0/PowerShell-7.7.0-win-x64.zip"
+      },
+      "vs_BuildTools.exe": {
+        "bytes": 4474072,
+        "sha256": "8aaf70d164808d313ee6226af5d1e3b2db43c60be551bfeb2b70ce139d792c37",
+        "url": "https://download.visualstudio.microsoft.com/download/pr/95995f57-8355-4ff5-8d90-a7e1669fb3b3/8aaf70d164808d313ee6226af5d1e3b2db43c60be551bfeb2b70ce139d792c37/vs_BuildTools.exe"
+      },
+      "rustup-init-1.29.3.exe": {
+        "bytes": 12839424,
+        "sha256": "38027d51d69a5d05493627a0634dbea52d6cd793c8f072d2373d3f4163eec7db",
+        "url": "https://static.rust-lang.org/rustup/archive/1.29.3/x86_64-pc-windows-msvc/rustup-init.exe"
+      }
+    }
+  }
+}
