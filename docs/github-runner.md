@@ -108,6 +108,27 @@ QEMU, the harness scripts and `github-runner-once.py` as its entrypoint.
 - When the job ends, it prints the runner's output to the pod log and exits
   with the runner's status.
 
+## Compile cache
+
+A fresh guest has an empty cargo target and registry, so without a cache
+every job compiles all of its dependencies. `runner-tools` installs sccache
+into the base. When the launcher's environment has `SCCACHE_BUCKET`,
+`github-runner-once.py` passes every `SCCACHE_*` variable, and with them
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, to the job. For an S3
+service such as Garage, also set `SCCACHE_ENDPOINT`, `SCCACHE_REGION` and
+`SCCACHE_S3_USE_SSL`. The guest starts the sccache server before the runner and sets
+`RUSTC_WRAPPER`, unless the job already set one. At the end, it prints
+`sccache --show-stats` to the log and to `sccache-stats.txt` in the
+results. sccache does not cache incremental builds, so jobs should keep
+`CARGO_INCREMENTAL=0`, as CI usually does.
+
+`scripts/sccache-prune.py` keeps the bucket small. Run it daily. It deletes
+objects written more than `--days` ago (default 14). sccache never rewrites
+an entry it reads, so write age is all S3 records. An entry pruned while
+still in use is compiled once more and written again. It reads the bucket
+and key from the environment or from `--env FILE`, and `--dry-run` reports
+without deleting.
+
 ## Security
 
 The runner is registered for one job at a time and only while a copy is
@@ -116,3 +137,8 @@ labels can take that job. On a public repository, only start one for a job
 you queued yourself, and keep fork pull requests behind maintainer approval
 (the organization's fork-PR policy). The guest reaches the network through
 QEMU user-mode networking on the host.
+
+A configured compile cache gives every job on the pool its S3 key. Any job
+can read the cache and write to it, so an untrusted job could leave a
+poisoned object for later jobs. Give the key access to the cache bucket
+alone, and enable the cache only on pools that run trusted jobs.

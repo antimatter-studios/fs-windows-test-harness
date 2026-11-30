@@ -43,6 +43,20 @@ def dns_search(resolv=Path("/etc/resolv.conf")):
     return found
 
 
+def cache_env(environ):
+    """The launcher's compile-cache settings, which the job gets as they are.
+
+    SCCACHE_* configures sccache in the guest (runner.ps1 turns it on when
+    SCCACHE_BUCKET is set); its S3 key travels only with a bucket.
+    """
+    env = {k: v for k, v in environ.items() if k.startswith("SCCACHE_")}
+    if env.get("SCCACHE_BUCKET"):
+        for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"):
+            if environ.get(name):
+                env[name] = environ[name]
+    return env
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state", type=Path, help="provisioned base; default: local-vm.py's")
@@ -83,6 +97,7 @@ def main(argv=None):
     with tempfile.TemporaryDirectory(prefix="fswth-runner-") as program:
         program = Path(program)
         shutil.copyfile(PAYLOAD / "runner.ps1", program / "runner.ps1")
+        env = {**cache_env(os.environ), **env}
         job = dict(runner, jitconfig=jitconfig, env=env, dns_search=dns_search())
         if args.hooks:
             shutil.copytree(args.hooks, program / "hooks")
