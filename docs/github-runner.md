@@ -49,6 +49,7 @@ It installs the pinned tools in `scripts/local-vm/github-runner/tools.json`:
 
 - Git for Windows, with its Unix tools on `PATH` (so `shell: bash` works) and `core.longpaths`.
 - PowerShell 7 (`shell: pwsh`).
+- jq.
 - Visual Studio Build Tools with the C++ workload: MSVC and the Windows SDK.
 - rustup with the pinned toolchain plus clippy and rustfmt, for the test account the runner uses.
 - The pinned actions runner, unpacked at `C:\actions-runner`, so jobs don't download it.
