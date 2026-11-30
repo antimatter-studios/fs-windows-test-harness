@@ -20,8 +20,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "OpenSSH service install failed: $LASTEXITCODE" }
     $configDir = 'C:\ProgramData\ssh'
     New-Item -ItemType Directory -Path $configDir -Force | Out-Null
-    Copy-Item "$seed\authorized_keys" "$configDir\administrators_authorized_keys" -Force
-    & icacls.exe "$configDir\administrators_authorized_keys" /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F'
+    $keys = "$configDir\administrators_authorized_keys"
+    Copy-Item "$seed\authorized_keys" $keys -Force
+    # The ISO copy inherits ReadOnly. Jobs may replace the keys for loopback SSH.
+    (Get-Item -LiteralPath $keys -Force).IsReadOnly = $false
+    & icacls.exe $keys /inheritance:r /grant:r '*S-1-5-32-544:F' '*S-1-5-18:F'
     if ($LASTEXITCODE -ne 0) { throw 'Could not set SSH key ACL' }
     @'
 Port 22
