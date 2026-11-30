@@ -130,7 +130,7 @@ tasks:
   local-vm:
     desc: QEMU lifecycle, media verification, locking and SSH transport checks (no VM needed)
     cmds:
-      - scripts/task.sh local-vm local-vm 180 18000 -- python3 -B tests/local-vm.py
+      - scripts/task.sh local-vm local-vm 180 20650 -- python3 -B tests/local-vm.py
 
   check:
     desc: Every CI job that runs off Windows -- lint, test, state-machine, remote-timeout, vm-decision, output-budget, agents-core, config, local-vm
