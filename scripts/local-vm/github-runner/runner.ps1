@@ -29,6 +29,24 @@ if ($job.env) {
         [Environment]::SetEnvironmentVariable($property.Name, $property.Value, 'Process')
     }
 }
+# A shared compile cache, when the launcher configured one: Rust builds go
+# through sccache, so a job compiles only what no earlier job compiled.
+$sccache = 'C:\Program Files\sccache\sccache.exe'
+$cached = $env:SCCACHE_BUCKET -and -not $env:RUSTC_WRAPPER -and (Test-Path $sccache)
+if ($cached) {
+    $env:RUSTC_WRAPPER = $sccache
+    # Started here, outside the job, so the runner's orphan-process cleanup
+    # does not stop it and its statistics cover the whole job.
+    $env:SCCACHE_IDLE_TIMEOUT = '0'
+    & $sccache --start-server
+    if ($LASTEXITCODE) {
+        Write-Output "sccache did not start (exit $LASTEXITCODE); building without the cache"
+        Remove-Item Env:RUSTC_WRAPPER
+        $cached = $false
+    } else {
+        Write-Output "Compile cache: sccache, bucket $env:SCCACHE_BUCKET"
+    }
+}
 if ($job.hook) {
     Copy-Item -Recurse -Force (Join-Path $PWD 'hooks') 'C:\fswth-hooks'
     $env:ACTIONS_RUNNER_HOOK_JOB_STARTED = Join-Path 'C:\fswth-hooks' $job.hook
@@ -40,6 +58,9 @@ try {
     $code = $LASTEXITCODE
 } finally {
     Write-Output "Runner exited with $code after $([int]((Get-Date) - $started).TotalSeconds)s"
+    if ($cached) {
+        & $sccache --show-stats 2>&1 | Tee-Object -FilePath (Join-Path $env:FSWTH_RESULTS 'sccache-stats.txt')
+    }
     if (Test-Path "$root\_diag") {
         Copy-Item -Recurse "$root\_diag" (Join-Path $env:FSWTH_RESULTS 'runner-diag')
     }

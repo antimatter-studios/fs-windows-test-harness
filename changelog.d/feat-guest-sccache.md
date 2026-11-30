@@ -1,0 +1,3 @@
+### Added
+
+- **Windows jobs can share a compile cache.** `runner-tools` installs sccache 0.19.0 (pinned by size and SHA-256) into the base. When a launcher has `SCCACHE_BUCKET` set, `github-runner-once.py` passes its `SCCACHE_*` settings, and the S3 key that goes with them (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`), to the job. The guest then starts the sccache server before the runner and builds Rust through it (`RUSTC_WRAPPER`), unless the job sets its own wrapper. The runner's log and `sccache-stats.txt` in the results show the job's hits and misses. Every job used to compile all of its dependencies from nothing in a fresh guest. Without `SCCACHE_BUCKET`, jobs run as before.

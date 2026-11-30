@@ -127,6 +127,16 @@ $balloonDevice = Get-PnpDevice -PresentOnly | Where-Object FriendlyName -like '*
 "Balloon: $($balloonDevice.FriendlyName) $($balloonDevice.Status); service $((Get-Service BalloonService).Status)"
 if (-not $balloonDevice -or $balloonDevice.Status -ne 'OK') { throw 'the virtio balloon device has no working driver' }
 
+# sccache, which jobs use only when the launcher configures a shared compile
+# cache (runner.ps1 sets RUSTC_WRAPPER then).
+$sccacheZip = Get-ChildItem 'sccache-*-x86_64-pc-windows-msvc.zip' | Select-Object -First 1
+$sccacheTemp = Join-Path $env:TEMP 'sccache'
+Expand-Archive -Path $sccacheZip.FullName -DestinationPath $sccacheTemp -Force
+New-Item -ItemType Directory -Force 'C:\Program Files\sccache' | Out-Null
+Copy-Item -Force (Get-ChildItem -Recurse $sccacheTemp -Filter sccache.exe | Select-Object -First 1).FullName 'C:\Program Files\sccache\sccache.exe'
+Remove-Item -Recurse -Force $sccacheTemp
+Add-MachinePath 'C:\Program Files\sccache'
+
 # The actions runner, unpacked once so jobs do not download it.
 if ($RunnerZip) {
     Expand-Archive -Path (Join-Path $Dir $RunnerZip) -DestinationPath 'C:\actions-runner' -Force
@@ -153,6 +163,7 @@ if ($sort -ne '/usr/bin/sort') { throw "sort under bash is $sort, not /usr/bin/s
 & 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
 & "$cargoBin\cargo.exe" --version
 & "$cargoBin\rustc.exe" --version
+& 'C:\Program Files\sccache\sccache.exe' --version
 & "$pyDir\python3.exe" -c "import sys, yaml; print('Python', sys.version.split()[0], 'PyYAML', yaml.__version__)"
 $vc = & $vswhere -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if (-not $vc) { throw 'MSVC tools are not installed' }

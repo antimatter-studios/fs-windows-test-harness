@@ -1510,6 +1510,27 @@ class OneJobLauncher(unittest.TestCase):
         self.assertNotIn("ACTIONS_RUNNER_INPUT_JITCONFIG", os.environ)
         self.assertTrue(seen["echo"], "--print-console streams the runner's output")
 
+    def test_a_configured_compile_cache_reaches_the_job(self):
+        code, seen, _ = self.launch(
+            {"ACTIONS_RUNNER_INPUT_JITCONFIG": "jit",
+             "SCCACHE_BUCKET": "fswth-sccache", "SCCACHE_ENDPOINT": "http://garage:3900",
+             "AWS_ACCESS_KEY_ID": "GKkey", "AWS_SECRET_ACCESS_KEY": "s3cr3t",
+             "FSWTH_GUEST_ENV": json.dumps({"SCCACHE_REGION": "garage"})},
+            "--env-json", "FSWTH_GUEST_ENV",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(seen["job"]["env"], {
+            "SCCACHE_BUCKET": "fswth-sccache", "SCCACHE_ENDPOINT": "http://garage:3900",
+            "AWS_ACCESS_KEY_ID": "GKkey", "AWS_SECRET_ACCESS_KEY": "s3cr3t",
+            "SCCACHE_REGION": "garage",
+        })
+
+    def test_an_s3_key_without_a_cache_bucket_stays_with_the_launcher(self):
+        self.assertEqual(
+            launcher.cache_env({"AWS_ACCESS_KEY_ID": "GKkey", "AWS_SECRET_ACCESS_KEY": "s3cr3t"}),
+            {},
+        )
+
     def test_without_a_jit_config_it_refuses(self):
         with self.assertRaisesRegex(RuntimeError, "JIT configuration"):
             self.launch({})
