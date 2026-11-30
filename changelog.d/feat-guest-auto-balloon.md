@@ -1,0 +1,3 @@
+### Added
+
+- **A guest gives back the memory it is not using, during a job.** `runner-tools` installs virtio-win's balloon driver and service, and from then on the base's guests have a balloon device. While `local-vm.py run` runs a program, a controller reads the guest's own memory statistics every 5 s and keeps the balloon at what the guest uses plus a 768 MiB margin, never below 1 GiB or above `-m`. It shrinks when more than twice the margin is spare and grows at once when less than half is left. `run.json` records the controller's samples. Measured on the Ryzen: a 4 GiB guest running rust-fs-xfs's whole Windows job held 1.5–2.6 GiB of host memory for most of it (peak 3.5 GiB), against all 4 GiB without; 730/730 tests green.

@@ -59,6 +59,28 @@ the shared media cache when there is one. The Build Tools bootstrapper fetches
 its components from Microsoft at install time. Anything else a job needs, it
 installs itself.
 
+## Memory: the guest gives back what it does not use
+
+Windows touches about 2.2 GiB of a 4 GiB guest while it boots, then frees it.
+Its own counters show about 0.9 GiB committed at idle. The host cannot see
+that the rest is free: the pages stay held by QEMU. Windows' balloon driver
+does not report freed pages, so QEMU's free-page reporting returns nothing
+(measured 2026-11-30, counting swap).
+
+Host-driven ballooning does work. `runner-tools` installs the virtio balloon
+driver and service. While `run` runs a program, a controller
+(`local-vm.py BalloonController`) reads the guest's memory statistics through
+the balloon device every 5 s. It inflates the balloon into what Windows is
+not using, which QEMU returns to the host at once, and deflates it as soon as
+the guest runs short. The target is the guest's use plus 768 MiB, never below
+1 GiB or above `-m`. Deflating returns pages Windows then zeroes, so the
+controller grows the balloon back in steps rather than all at once.
+
+On the Ryzen, a 4 GiB guest running rust-fs-xfs's whole Windows job held
+1.5–2.6 GiB for most of the job. Its peak was 3.5 GiB, during the compile
+phase, and all 730 tests passed. A fixed guest holds all of `-m`. Host KSM
+(the kernel merging identical pages) folds Windows' zeroed pages as well.
+
 ## Running jobs from a cluster
 
 An Actions Runner Controller pool can run every job in a throwaway guest:

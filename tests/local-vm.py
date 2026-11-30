@@ -1391,6 +1391,7 @@ class RunnerTools(unittest.TestCase):
         steps = []
         with (
             patch.object(vm, "fetch", side_effect=lambda media, manifest: steps.append("fetch")),
+            patch.object(vm, "balloon_driver", return_value=self.state / "balloon"),
             patch.object(vm, "running", return_value=None),
             patch.object(vm, "up", side_effect=lambda state, config: steps.append("up")),
             patch.object(vm, "wait_ready", side_effect=lambda state, t: steps.append("wait")),
@@ -1403,9 +1404,18 @@ class RunnerTools(unittest.TestCase):
         ):
             vm.runner_tools(self.state, dict(self.config))
         self.assertEqual(
-            steps, ["fetch", "up", "wait", "ssh", "scp", "install", "ssh", "down keep=True"]
+            steps, ["fetch", "up", "wait", "ssh", "scp", "scp", "install", "ssh", "down keep=True"]
         )
-        self.assertIn("runner_tools", vm.load_config(self.state))
+        config = vm.load_config(self.state)
+        self.assertIn("runner_tools", config)
+        self.assertTrue(config["balloon"], "the balloon device is part of the base from then on")
+
+    def test_a_ballooned_guest_has_the_device_the_controller_drives(self):
+        with patch.object(vm, "runtime_dir", return_value=self.root):
+            plain = " ".join(vm.qemu_command(self.state, dict(self.config)))
+            ballooned = " ".join(vm.qemu_command(self.state, dict(self.config, balloon=True)))
+        self.assertNotIn("virtio-balloon", plain)
+        self.assertIn("virtio-balloon-pci,id=balloon0,deflate-on-oom=on", ballooned)
 
     def test_runner_tools_refuses_an_instance(self):
         with self.assertRaisesRegex(RuntimeError, "Shared-base"):
@@ -1633,6 +1643,28 @@ class MediaCache(unittest.TestCase):
         self.env.write_text("AWS_ACCESS_KEY_ID=GKkey\n")
         with self.assertRaisesRegex(RuntimeError, "AWS_SECRET_ACCESS_KEY"):
             vm.media_cache()
+
+
+class BalloonTarget(unittest.TestCase):
+    """The controller keeps a guest at its working set plus a margin."""
+
+    def target(self, actual, available):
+        return vm.balloon_target(actual, available, total=4096, floor=1024, margin=768)
+
+    def test_a_freshly_booted_guest_gives_back_what_it_does_not_use(self):
+        # Measured: 4096 MiB guest, 3071 MiB available after boot.
+        self.assertEqual(self.target(4096, 3071), 1025 + 768)
+
+    def test_a_guest_running_short_grows_at_once_up_to_its_size(self):
+        self.assertEqual(self.target(1793, 200), 1593 + 1536)
+        self.assertEqual(self.target(3800, 100), 4096)
+
+    def test_inside_the_band_nothing_changes(self):
+        for available in (384, 768, 1536):
+            self.assertIsNone(self.target(2000, available))
+
+    def test_never_below_the_floor(self):
+        self.assertEqual(self.target(2000, 1900), 1024)
 
 
 class SharedBaseVM(unittest.TestCase):
