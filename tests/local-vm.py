@@ -2169,6 +2169,9 @@ print("SHUTDOWN" if vm.deregister_run(state, run_id) else "KEPT_RUNNING", flush=
                 if process.poll() is None:
                     process.kill()
                     process.wait(timeout=5)
+                # Unclosed pipes print ResourceWarnings into the output budget.
+                process.stdin.close()
+                process.stdout.close()
 
 
 if __name__ == "__main__":
