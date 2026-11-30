@@ -1750,7 +1750,8 @@ class BalloonTarget(unittest.TestCase):
         self.assertEqual(self.target(2000, 1900), 1024)
 
     def test_a_run_logs_one_line_about_the_balloon(self):
-        summary = {"samples": 60, "min_mib": 1793, "max_mib": 4096, "resizes": 3, "error": None}
+        summary = {"samples": 60, "min_mib": 1793, "max_mib": 4096, "resizes": 3, "skipped": 0,
+                   "error": None}
         self.assertEqual(
             vm.balloon_line(summary, 4096),
             "60 samples, guest held 1793-4096 of 4096 MiB, 3 resizes",
@@ -1759,6 +1760,40 @@ class BalloonTarget(unittest.TestCase):
         self.assertIn("never reported", vm.balloon_line(silent, 4096))
         failed = dict(summary, error="ConnectionResetError: gone")
         self.assertIn("ConnectionResetError", vm.balloon_line(failed, 4096))
+
+
+class BalloonControllerErrors(unittest.TestCase):
+    """A busy host's QMP timeout skips one sample; it does not end the controller."""
+
+    def controller(self, replies):
+        def qmp(state, command, arguments=None):
+            reply = replies.pop(0) if replies else {}
+            if isinstance(reply, BaseException):
+                raise reply
+            return reply
+
+        balloon = vm.BalloonController(Path("/nonexistent"), 4096, interval=0)
+        ticks = iter([False] * 20 + [True])
+        balloon.stop = MagicMock(wait=lambda timeout: next(ticks))
+        with patch.object(vm, "qmp", side_effect=qmp):
+            balloon.run()
+        return balloon
+
+    def test_one_timeout_is_skipped_and_sampling_goes_on(self):
+        stats = {"stats": {"stat-available-memory": 3000 * vm.MIB}}
+        replies = [{}, TimeoutError("timed out")] + [stats, {"actual": 4096 * vm.MIB}, {}] * 5
+        balloon = self.controller(replies)
+        summary = balloon.summary()
+        self.assertIsNone(summary["error"])
+        self.assertEqual(summary["skipped"], 1)
+        self.assertGreater(summary["samples"], 0)
+        self.assertIn("1 samples skipped", vm.balloon_line(summary, 4096))
+
+    def test_a_monitor_that_keeps_failing_ends_the_controller(self):
+        balloon = self.controller([TimeoutError("timed out")] * 20)
+        summary = balloon.summary()
+        self.assertEqual(summary["skipped"], vm.BalloonController.GIVE_UP_AFTER)
+        self.assertIn("TimeoutError", vm.balloon_line(summary, 4096))
 
 
 class PowerOff(unittest.TestCase):

@@ -1294,30 +1294,48 @@ class BalloonController(threading.Thread):
         self.margin, self.interval = margin, interval
         self.stop = threading.Event()
         self.samples = []
+        self.skipped = 0
         self.error = None
 
+    # A busy host can make one QMP call time out (measured on the Ryzen at a
+    # load average of 50: one timeout ended the controller for the rest of a
+    # job). A sample that fails is skipped; only this many in a row give up.
+    GIVE_UP_AFTER = 6
+
     def run(self):
-        try:
-            qmp(self.state, "qom-set", {"path": self.PATH,
-                "property": "guest-stats-polling-interval", "value": 2})
-            started = time.monotonic()
-            while not self.stop.wait(self.interval):
-                stats = qmp(self.state, "qom-get", {"path": self.PATH,
-                    "property": "guest-stats"})["stats"]
-                available = stats.get("stat-available-memory", -1)
-                if available < 0:
-                    continue  # the driver has not reported yet
-                actual = qmp(self.state, "query-balloon")["actual"] // MIB
-                available //= MIB
-                target = balloon_target(actual, available, self.total,
-                                        self.floor, self.margin)
-                if target is not None:
-                    qmp(self.state, "balloon", {"value": target * MIB})
-                self.samples.append(
-                    [round(time.monotonic() - started), actual, available, target]
-                )
-        except Exception as exc:  # never fail the run over the balloon
-            self.error = f"{type(exc).__name__}: {exc}"
+        started = time.monotonic()
+        polling = False
+        failures = 0
+        while not self.stop.wait(self.interval):
+            try:
+                if not polling:
+                    qmp(self.state, "qom-set", {"path": self.PATH,
+                        "property": "guest-stats-polling-interval", "value": 2})
+                    polling = True
+                self.sample(started)
+                failures = 0
+            except Exception as exc:  # never fail the run over the balloon
+                failures += 1
+                self.skipped += 1
+                if failures >= self.GIVE_UP_AFTER:
+                    self.error = f"{type(exc).__name__}: {exc}"
+                    return
+
+    def sample(self, started):
+        stats = qmp(self.state, "qom-get", {"path": self.PATH,
+            "property": "guest-stats"})["stats"]
+        available = stats.get("stat-available-memory", -1)
+        if available < 0:
+            return  # the driver has not reported yet
+        actual = qmp(self.state, "query-balloon")["actual"] // MIB
+        available //= MIB
+        target = balloon_target(actual, available, self.total,
+                                self.floor, self.margin)
+        if target is not None:
+            qmp(self.state, "balloon", {"value": target * MIB})
+        self.samples.append(
+            [round(time.monotonic() - started), actual, available, target]
+        )
 
     def summary(self):
         sizes = [s[1] for s in self.samples]
@@ -1326,6 +1344,7 @@ class BalloonController(threading.Thread):
             "min_mib": min(sizes, default=None),
             "max_mib": max(sizes, default=None),
             "resizes": sum(1 for s in self.samples if s[3] is not None),
+            "skipped": self.skipped,
             "error": self.error,
         }
 
@@ -1333,12 +1352,14 @@ class BalloonController(threading.Thread):
 def balloon_line(balloon, total):
     """One log line for a run's balloon summary."""
     if balloon["error"]:
-        return f"failed after {balloon['samples']} samples: {balloon['error']}"
+        return (f"stopped after {balloon['samples']} samples and "
+                f"{balloon.get('skipped', 0)} failed ones: {balloon['error']}")
     if not balloon["samples"]:
         return "no samples: the guest's balloon driver never reported its memory"
     return (
         f"{balloon['samples']} samples, guest held {balloon['min_mib']}"
         f"-{balloon['max_mib']} of {total} MiB, {balloon['resizes']} resizes"
+        + (f", {balloon['skipped']} samples skipped" if balloon.get("skipped") else "")
     )
 
 
