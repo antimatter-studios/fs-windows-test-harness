@@ -711,6 +711,9 @@ def qemu_command(state, config, install=False, share=False):
         # q35 with the host CPU and every Hyper-V enlightenment KVM offers:
         # Windows' timers and spinlocks are slow without them.
         machine = [
+            # QEMU otherwise adds an empty IDE CD-ROM whose volume cannot
+            # report disk extents. The installer and seed are added below.
+            "-nodefaults",
             "-machine",
             f"q35,accel={accel}",
             "-cpu",

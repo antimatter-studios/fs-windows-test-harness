@@ -10,6 +10,11 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 Set-Location $Dir
 
+# Repair existing bases whose SSH keys inherited ReadOnly from the seed ISO.
+# Keep the file contents and the Administrators/SYSTEM ACL set by bootstrap.
+$keys = Join-Path $env:ProgramData 'ssh\administrators_authorized_keys'
+(Get-Item -LiteralPath $keys -Force).IsReadOnly = $false
+
 # Start-Process joins the arguments with spaces: one holding a space (a path
 # under Program Files) needs its own quotes.
 function Invoke-Installer([string]$Path, [string[]]$Arguments, [int[]]$Ok = @(0)) {
