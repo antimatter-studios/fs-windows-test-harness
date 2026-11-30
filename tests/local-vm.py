@@ -1410,6 +1410,8 @@ class RunnerTools(unittest.TestCase):
 
     def test_publish_base_copies_a_readable_base_and_moves_current(self):
         target = self.root / "published"
+        old_umask = os.umask(0o077)
+        self.addCleanup(os.umask, old_umask)
         with (
             patch.object(vm, "running", return_value=None),
             patch.object(vm.time, "strftime", side_effect=["20261130T000000Z", "20261130T010000Z"]),
@@ -1428,6 +1430,7 @@ class RunnerTools(unittest.TestCase):
         self.assertEqual(published["runner_tools"], {"rust": "1.95.0"})
         self.assertNotIn("media", published)
         self.assertEqual([p.name for p in target.iterdir() if p.name.startswith(".")], [])
+        self.assertEqual(target.stat().st_mode & 0o777, 0o755)
 
     def test_publish_base_needs_the_base_stopped(self):
         with (
