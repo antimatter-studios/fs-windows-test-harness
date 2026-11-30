@@ -111,6 +111,22 @@ $wheel = Get-ChildItem 'pyyaml-*.whl' | Select-Object -First 1
 & "$pyDir\python.exe" -m pip install --no-index --no-deps --disable-pip-version-check $wheel.FullName
 if ($LASTEXITCODE) { throw "pip install $($wheel.Name) exited with $LASTEXITCODE" }
 
+# The virtio balloon driver and its service: the launcher inflates the
+# balloon into memory Windows is not using, which QEMU returns to the host,
+# and deflates it as a job needs memory (local-vm.py BalloonController).
+$balloonDir = 'C:\Program Files\Balloon'
+New-Item -ItemType Directory -Force $balloonDir | Out-Null
+Copy-Item -Force (Join-Path $Dir 'balloon\*') $balloonDir
+& pnputil.exe /add-driver (Join-Path $balloonDir 'balloon.inf') /install
+if ($LASTEXITCODE -notin 0, 259, 3010) { throw "pnputil balloon.inf exited with $LASTEXITCODE" }
+if (-not (Get-Service BalloonService -ErrorAction SilentlyContinue)) {
+    & (Join-Path $balloonDir 'blnsvr.exe') -i
+}
+Start-Service BalloonService -ErrorAction SilentlyContinue
+$balloonDevice = Get-PnpDevice -PresentOnly | Where-Object FriendlyName -like '*Balloon*'
+"Balloon: $($balloonDevice.FriendlyName) $($balloonDevice.Status); service $((Get-Service BalloonService).Status)"
+if (-not $balloonDevice -or $balloonDevice.Status -ne 'OK') { throw 'the virtio balloon device has no working driver' }
+
 # The actions runner, unpacked once so jobs do not download it.
 if ($RunnerZip) {
     Expand-Archive -Path (Join-Path $Dir $RunnerZip) -DestinationPath 'C:\actions-runner' -Force

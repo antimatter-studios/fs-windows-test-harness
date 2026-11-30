@@ -770,6 +770,12 @@ def qemu_command(state, config, install=False, share=False):
         "-device",
         "virtio-net-pci,netdev=net0",
     ]
+    if config.get("balloon"):
+        # Host-driven: the launcher's BalloonController reads the guest's
+        # memory statistics through this device and inflates or deflates it.
+        # Free-page reporting is not used: measured on 2026-11-30, Windows'
+        # driver reports no freed pages, so the memory stayed held.
+        command += ["-device", "virtio-balloon-pci,id=balloon0,deflate-on-oom=on"]
     if install:
         for name, path in (
             ("installer", Path(config["media"]) / ARCHES[arch]["iso"]),
@@ -1234,6 +1240,76 @@ def copy_stream(read_fd, *outputs):
                 output.flush()
 
 
+MIB = 1 << 20
+
+
+def balloon_target(actual, available, total, floor, margin):
+    """The balloon size to ask for, in MiB, or None to leave it.
+
+    Windows touches far more memory while booting than it then uses, and
+    keeps a build's freed memory as free or cache, which the host still
+    holds. So the guest is kept at what it uses plus `margin`: shrunk when
+    more than twice the margin is spare, grown at once when less than half
+    is, and never below `floor` or above its configured size.
+    """
+    used = actual - available
+    if available < margin // 2:
+        target = min(total, used + 2 * margin)
+    elif available > 2 * margin:
+        target = max(floor, used + margin)
+    else:
+        return None
+    target = max(floor, min(total, target))
+    return None if target == actual else target
+
+
+class BalloonController(threading.Thread):
+    """Keeps a running guest's balloon at its working set (balloon_target)."""
+
+    PATH = "/machine/peripheral/balloon0"
+
+    def __init__(self, state, total, floor=1024, margin=768, interval=5):
+        super().__init__(daemon=True)
+        self.state, self.total, self.floor = state, total, floor
+        self.margin, self.interval = margin, interval
+        self.stop = threading.Event()
+        self.samples = []
+        self.error = None
+
+    def run(self):
+        try:
+            qmp(self.state, "qom-set", {"path": self.PATH,
+                "property": "guest-stats-polling-interval", "value": 2})
+            started = time.monotonic()
+            while not self.stop.wait(self.interval):
+                stats = qmp(self.state, "qom-get", {"path": self.PATH,
+                    "property": "guest-stats"})["stats"]
+                available = stats.get("stat-available-memory", -1)
+                if available < 0:
+                    continue  # the driver has not reported yet
+                actual = qmp(self.state, "query-balloon")["actual"] // MIB
+                available //= MIB
+                target = balloon_target(actual, available, self.total,
+                                        self.floor, self.margin)
+                if target is not None:
+                    qmp(self.state, "balloon", {"value": target * MIB})
+                self.samples.append(
+                    [round(time.monotonic() - started), actual, available, target]
+                )
+        except Exception as exc:  # never fail the run over the balloon
+            self.error = f"{type(exc).__name__}: {exc}"
+
+    def summary(self):
+        sizes = [s[1] for s in self.samples]
+        return {
+            "samples": len(self.samples),
+            "min_mib": min(sizes, default=None),
+            "max_mib": max(sizes, default=None),
+            "resizes": sum(1 for s in self.samples if s[3] is not None),
+            "error": self.error,
+        }
+
+
 def free_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -1293,6 +1369,10 @@ def run_once(base, args):
             up(work, config)
             wait_ready(work, args.boot_timeout)
             mark = lap("boot", mark)
+            balloon = None
+            if config.get("balloon"):
+                balloon = BalloonController(work, config["memory_mib"])
+                balloon.start()
             ssh(work, f"New-Item -ItemType Directory -Force {GUEST_RUN}/results | Out-Null",
                 capture_output=True, timeout=120)
             run([work / "bin/scp", "-q", "-r", program, f"fswth-local:{GUEST_RUN}/program"],
@@ -1331,6 +1411,10 @@ def run_once(base, args):
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
                 print(f"Collecting guest results failed: {exc}", file=sys.stderr)
             mark = lap("collect", mark)
+            if balloon is not None:
+                balloon.stop.set()
+                balloon.join(timeout=30)
+                summary["balloon"] = balloon.summary()
             down(work, 180, config)
             lap("shutdown", mark)
     finally:
@@ -1363,6 +1447,35 @@ def runner_tools_manifest(arch):
     return tools[arch]["rust_toolchain"], runner_zip, media
 
 
+def balloon_driver(state, config):
+    """The pinned virtio-win ISO's balloon driver for this guest, extracted
+    once into the state directory."""
+    target = state / "balloon"
+    if (target / "balloon.inf").is_file():
+        return target
+    drivers = ARCHES[guest_arch(config)]["drivers"]
+    with tempfile.TemporaryDirectory() as scratch:
+        # The whole directory, whatever bsdtar's status: the ISO stores
+        # identical files as hard links, w11's into 2k25 and some older
+        # versions' WdfCoInstaller into drivers left out here, which libarchive
+        # reports as errors. The files this guest needs are checked below.
+        run(["bsdtar", "-x", "-f", state / "media/virtio-win.iso", "-C", scratch, "Balloon"],
+            timeout=120, check=False, capture_output=True)
+        source = Path(scratch) / "Balloon/w11" / drivers
+        target.mkdir(exist_ok=True)
+        for item in source.iterdir() if source.is_dir() else ():
+            if item.suffix.lower() in (".inf", ".cat", ".sys", ".exe"):
+                shutil.copyfile(item, target / item.name)
+        # The ISO's files are read-only, directories included.
+        for root, dirs, _ in os.walk(scratch):
+            for name in dirs:
+                os.chmod(os.path.join(root, name), 0o700)
+    for name in ("balloon.inf", "balloon.cat", "balloon.sys", "blnsvr.exe"):
+        if not (target / name).is_file():
+            raise RuntimeError(f"{drivers} balloon driver was not extracted: no {name}")
+    return target
+
+
 def runner_tools(state, config):
     """Install Git, PowerShell 7, MSVC, Rust and the actions runner into the
     base, then make that the reset point."""
@@ -1371,8 +1484,13 @@ def runner_tools(state, config):
         raise RuntimeError("runner-tools needs a provisioned VM")
     toolchain, runner_zip, media = runner_tools_manifest(guest_arch(config))
     fetch(state / "media", media)
+    balloon = balloon_driver(state, config)
     if running(state) is None:
+        # The balloon device is there from this boot on, so its driver binds.
+        config["balloon"] = True
         up(state, config)
+    elif not config.get("balloon"):
+        raise RuntimeError("runner-tools adds a device: down first, then run it again")
     wait_ready(state, 900)
     with (state / "runner-tools.log").open("a") as log:
         ssh(state, f"New-Item -ItemType Directory -Force {GUEST_TOOLS} | Out-Null",
@@ -1380,6 +1498,8 @@ def runner_tools(state, config):
         run([state / "bin/scp", "-q", *(state / "media" / name for name in media),
              RUNNER_PAYLOAD / "tools.ps1", f"fswth-local:{GUEST_TOOLS}/"],
             stdout=log, stderr=subprocess.STDOUT, timeout=1800)
+        run([state / "bin/scp", "-q", "-r", balloon, f"fswth-local:{GUEST_TOOLS}/balloon"],
+            stdout=log, stderr=subprocess.STDOUT, timeout=600)
         ssh(
             state,
             f"& {GUEST_TOOLS}/tools.ps1 -RustToolchain {toolchain} -RunnerZip {runner_zip}"
@@ -1420,7 +1540,8 @@ def publish_base(state, config, target):
         published = {
             key: config[key]
             for key in ("version", "arch", "accelerator", "cpus", "memory_mib",
-                        "ssh_port", "install_started", "provisioned", "runner_tools")
+                        "ssh_port", "install_started", "provisioned", "runner_tools",
+                        "balloon")
             if key in config
         }
         published["disk"] = "overlay"
