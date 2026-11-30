@@ -1289,6 +1289,8 @@ def publish_base(state, config, target):
         raise RuntimeError("publish-base needs the base stopped (down first)")
     target = target.expanduser().resolve()
     target.mkdir(parents=True, exist_ok=True)
+    # Explicitly: main() runs under umask 077, and a pod must be able to enter.
+    target.chmod(0o755)
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     temp = target / f".{stamp}.tmp"
     temp.mkdir(mode=0o755)
