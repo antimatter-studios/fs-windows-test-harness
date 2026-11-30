@@ -40,7 +40,7 @@ chore_min_version: 0.6.0
 #     agents-core       11 /   445     20 / 1,000   measured 2026-09-30
 #     remote-timeout    18 / 1,022     25 / 1,500   measured 2026-10-02
 #     vm-decision       16 / 1,385     25 / 2,000   measured 2026-11-03
-#     local-vm         146 / 15,545   180 / 18,000  measured 2026-11-30 on the Ryzen (106 tests)
+#     local-vm         155 / 16,747   180 / 18,000  measured 2026-11-30 on the Ryzen (115 tests)
 #     smoke            348 / 42,000   500 / 60,000   end-to-end VM transcript
 #
 #   THE LINT AND TEST ROWS MOVED ON 2026-10-02. On fs-windows-test-harness#40

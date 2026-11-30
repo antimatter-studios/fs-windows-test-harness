@@ -19,6 +19,9 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+# A host's real media cache (docs/qemu-vm.md) must never serve these tests.
+os.environ["FSWTH_MEDIA_CACHE"] = "off"
+
 spec = importlib.util.spec_from_file_location(
     "local_vm", Path(__file__).resolve().parents[1] / "scripts/local-vm.py"
 )
@@ -1508,6 +1511,130 @@ class OneJobLauncher(unittest.TestCase):
         resolv.write_text("nameserver 10.43.0.10\nsearch a.svc.cluster.local svc.cluster.local\noptions ndots:5\n")
         self.assertEqual(launcher.dns_search(resolv), ["a.svc.cluster.local", "svc.cluster.local"])
         self.assertEqual(launcher.dns_search(self.root / "missing"), [])
+
+
+class MediaCache(unittest.TestCase):
+    """fetch: local folder, then the shared S3 cache, then the source."""
+
+    DATA = b"pinned media"
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="fswth-cache-test-")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.media = self.root / "media"
+        self.env = self.root / "fswth-media.env"
+        self.env.write_text(
+            "# written by homelab-server\n"
+            "AWS_ACCESS_KEY_ID=GKkey\n"
+            "AWS_SECRET_ACCESS_KEY=s3cr3t\n"
+            "AWS_ENDPOINT_URL=http://10.43.0.9:3900/\n"
+            "AWS_REGION=garage\n"
+        )
+        self.spec = {
+            "bytes": len(self.DATA),
+            "sha256": hashlib.sha256(self.DATA).hexdigest(),
+            "url": "https://example.invalid/image.iso",
+        }
+        self.calls = []
+        for name, value in (
+            ("tool", lambda name: name),
+            ("os.environ", None),
+        ):
+            if name == "os.environ":
+                patcher = patch.dict(os.environ, {"FSWTH_MEDIA_CACHE": str(self.env)})
+            else:
+                patcher = patch.object(vm, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def fetch(self, cache=None, source=None, upload=None):
+        def run(argv, **kwargs):
+            argv = [str(arg) for arg in argv]
+            url = argv[-1]
+            if url.startswith("http://10.43.0.9"):
+                self.assertNotIn("s3cr3t", " ".join(argv))
+                self.assertIn(b'user = "GKkey:s3cr3t"', kwargs["input"])
+                self.assertIn(b'aws-sigv4 = "aws:amz:garage:s3"', kwargs["input"])
+                self.assertEqual(
+                    url, f"http://10.43.0.9:3900/fswth-media/{self.spec['sha256']}/image.iso"
+                )
+                if "--upload-file" in argv:
+                    self.calls.append("upload")
+                    self.uploaded = Path(argv[argv.index("--upload-file") + 1]).read_bytes()
+                    if upload:
+                        upload()
+                    return
+                self.calls.append("cache")
+                cache(Path(argv[argv.index("--output") + 1]))
+                return
+            self.calls.append("source")
+            (source or (lambda part: part.write_bytes(self.DATA)))(
+                Path(argv[argv.index("--output") + 1])
+            )
+
+        with (
+            patch.object(vm, "run", side_effect=run),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+            contextlib.redirect_stderr(io.StringIO()) as err,
+        ):
+            vm.fetch(self.media, {"image.iso": self.spec})
+        self.out, self.err = out.getvalue(), err.getvalue()
+        return (self.media / "image.iso").read_bytes()
+
+    @staticmethod
+    def http_error(status):
+        def fail(part):
+            raise subprocess.CalledProcessError(
+                22, "curl", stderr=f"curl: (22) The requested URL returned error: {status}".encode()
+            )
+        return fail
+
+    def test_a_cached_file_is_used_without_touching_the_source(self):
+        self.assertEqual(self.fetch(cache=lambda part: part.write_bytes(self.DATA)), self.DATA)
+        self.assertEqual(self.calls, ["cache"])
+        self.assertIn("from the media cache", self.out)
+
+    def test_a_miss_downloads_from_the_source_and_fills_the_cache(self):
+        self.assertEqual(self.fetch(cache=self.http_error(404)), self.DATA)
+        self.assertEqual(self.calls, ["cache", "source", "upload"])
+        self.assertEqual(self.uploaded, self.DATA)
+        self.assertEqual(self.err, "")
+
+    def test_a_bad_cached_copy_is_refused_and_replaced_from_the_source(self):
+        self.assertEqual(self.fetch(cache=lambda part: part.write_bytes(b"tampered!!!!")), self.DATA)
+        self.assertEqual(self.calls, ["cache", "source", "upload"])
+        self.assertIn("fails its pinned hash", self.err)
+
+    def test_an_unreachable_cache_is_reported_and_the_source_used(self):
+        self.assertEqual(self.fetch(cache=self.http_error(403)), self.DATA)
+        self.assertEqual(self.calls, ["cache", "source", "upload"])
+        self.assertIn("unavailable", self.err)
+
+    def test_a_failed_upload_does_not_fail_the_download(self):
+        def refuse():
+            raise subprocess.CalledProcessError(22, "curl", stderr=b"403")
+
+        self.assertEqual(self.fetch(cache=self.http_error(404), upload=refuse), self.DATA)
+        self.assertIn("Could not store", self.err)
+
+    def test_a_bad_source_download_is_never_cached(self):
+        with self.assertRaisesRegex(RuntimeError, "Download hash"):
+            self.fetch(cache=self.http_error(404), source=lambda part: part.write_bytes(b"bad"))
+        self.assertEqual(self.calls, ["cache", "source"])
+
+    def test_without_an_env_file_or_with_off_there_is_no_cache(self):
+        for setting in ("off", str(self.root / "missing.env")):
+            self.calls = []
+            shutil.rmtree(self.media, ignore_errors=True)
+            with patch.dict(os.environ, {"FSWTH_MEDIA_CACHE": setting}):
+                self.fetch()
+            self.assertEqual(self.calls, ["source"])
+
+    def test_an_incomplete_env_file_is_an_error(self):
+        self.env.write_text("AWS_ACCESS_KEY_ID=GKkey\n")
+        with self.assertRaisesRegex(RuntimeError, "AWS_SECRET_ACCESS_KEY"):
+            vm.media_cache()
 
 
 class SharedBaseVM(unittest.TestCase):
