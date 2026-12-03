@@ -62,6 +62,11 @@ try {
     $memfs = 'C:\Program Files (x86)\WinFsp\bin\memfs-a64.exe'
     Get-Item -LiteralPath $memfs | Select-Object FullName,Length
     Disable-AutomaticUpdates
+    # A crash in a throwaway copy must be nameable, and cheap: the code and a small
+    # dump (256 KiB), not Windows' default kernel dump, which can write gigabytes.
+    $crash = 'HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl'
+    Set-ItemProperty -Path $crash -Name CrashDumpEnabled -Value 3 -Type DWord
+    Set-ItemProperty -Path $crash -Name LogEvent -Value 1 -Type DWord
     & powercfg.exe /change standby-timeout-ac 0
     if ($LASTEXITCODE -ne 0) { throw 'Could not disable AC idle sleep for the test VM' }
     'complete' | Set-Content "$logDir\complete.txt"

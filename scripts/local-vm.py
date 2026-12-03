@@ -13,12 +13,14 @@ and the accelerator differ.
 
 import argparse
 import base64
+import collections
 import contextlib
 import fcntl
 import hashlib
 import json
 import os
 import platform
+import re
 import secrets
 import shlex
 import shutil
@@ -773,6 +775,8 @@ def qemu_command(state, config, install=False, share=False):
         "-device",
         "virtio-net-pci,netdev=net0",
     ]
+    if config.get("events"):
+        command += ["-qmp", f"unix:{runtime / 'events.sock'},server=on,wait=off"]
     if config.get("balloon"):
         # Host-driven: the launcher's BalloonController reads the guest's
         # memory statistics through this device and inflates or deflates it.
@@ -1366,6 +1370,237 @@ def balloon_line(balloon, total):
     )
 
 
+class GuestEvents(threading.Thread):
+    """Remembers QEMU's reset, panic and shutdown events while a program runs.
+
+    QEMU sends an event only to a monitor that is connected at that moment, and
+    one QMP socket serves one client at a time. So this has a monitor of its
+    own (events.sock). It sleeps in a read and writes nothing.
+    """
+
+    WANTED = ("RESET", "SHUTDOWN", "STOP", "POWERDOWN", "GUEST_PANICKED",
+              "GUEST_CRASHLOADED", "WATCHDOG", "BLOCK_IO_ERROR", "MEMORY_FAILURE")
+
+    def __init__(self, state):
+        super().__init__(daemon=True)
+        self.events = collections.deque(maxlen=20)
+        self.error = None
+        self.sock = None
+        try:
+            sock = self.sock = socket.socket(socket.AF_UNIX)
+            sock.settimeout(10)
+            sock.connect(str(runtime_dir(state) / "events.sock"))
+            self.stream = sock.makefile("rwb", buffering=0)
+            if "QMP" not in json.loads(self.stream.readline()):
+                raise RuntimeError("Unexpected QMP greeting")
+            self.stream.write(b'{"execute": "qmp_capabilities", "id": 1}\n')
+            while json.loads(self.stream.readline()).get("id") != 1:
+                pass
+            sock.settimeout(None)
+        except (OSError, RuntimeError, ValueError) as exc:
+            # A run must not fail because its crash record cannot be kept.
+            self.error = f"{type(exc).__name__}: {exc}"
+
+    def run(self):
+        if self.error:
+            return
+        try:
+            for line in self.stream:
+                event = json.loads(line)
+                if event.get("event") in self.WANTED:
+                    self.events.append(event)
+        except (OSError, ValueError) as exc:
+            self.error = f"{type(exc).__name__}: {exc}"
+
+    def close(self):
+        if self.sock is not None:
+            with contextlib.suppress(OSError):
+                self.sock.shutdown(socket.SHUT_RDWR)
+            if self.is_alive():
+                self.join(timeout=5)
+            if hasattr(self, "stream"):
+                self.stream.close()
+            self.sock.close()
+
+    def since(self, when):
+        """Events from host time `when` on, oldest first."""
+        return [e for e in list(self.events)
+                if e.get("timestamp", {}).get("seconds", when) >= int(when)]
+
+
+SSH_LOST = 255  # ssh's own failure: the connection, not the program
+CRASH_WAIT = 120
+BUGCHECKS = {
+    0x0A: "IRQL_NOT_LESS_OR_EQUAL", 0x1E: "KMODE_EXCEPTION_NOT_HANDLED",
+    0x24: "NTFS_FILE_SYSTEM", 0x3B: "SYSTEM_SERVICE_EXCEPTION",
+    0x50: "PAGE_FAULT_IN_NONPAGED_AREA", 0x77: "KERNEL_STACK_INPAGE_ERROR",
+    0x7A: "KERNEL_DATA_INPAGE_ERROR", 0x7E: "SYSTEM_THREAD_EXCEPTION_NOT_HANDLED",
+    0x9F: "DRIVER_POWER_STATE_FAILURE", 0xD1: "DRIVER_IRQL_NOT_LESS_OR_EQUAL",
+    0xEF: "CRITICAL_PROCESS_DIED", 0x101: "CLOCK_WATCHDOG_TIMEOUT",
+    0x133: "DPC_WATCHDOG_VIOLATION", 0x139: "KERNEL_SECURITY_CHECK_FAILURE",
+}
+# Windows' own account, one JSON line. Only names and sizes of dump files: a
+# dump is never read or copied.
+GUEST_CRASH = r"""
+$ErrorActionPreference = 'SilentlyContinue'
+$now = Get-Date
+$since = $now.AddSeconds(-@SECONDS@)
+$events = Get-WinEvent -FilterHashtable @{LogName='System'; Id=41,1001,1074,6008; StartTime=$since} |
+    Where-Object { $_.ProviderName -in 'Microsoft-Windows-Kernel-Power','Microsoft-Windows-WER-SystemErrorReporting','BugCheck','User32','EventLog' } |
+    Sort-Object TimeCreated | Select-Object -First 10
+$dumps = Get-ChildItem "$env:SystemRoot\Minidump\*.dmp", "$env:SystemRoot\MEMORY.DMP" |
+    Where-Object { $_.LastWriteTime -ge $since }
+'FSWTH_CRASH ' + (ConvertTo-Json -Compress -Depth 4 @{
+    up = [int]($now - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalSeconds
+    dump_type = (Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl).CrashDumpEnabled
+    events = @($events | ForEach-Object { @{
+        id = $_.Id; time = $_.TimeCreated.ToUniversalTime().ToString('HH:mm:ssZ')
+        message = [string]$_.Message
+        data = @($_.Properties | Select-Object -First 5 | ForEach-Object { [string]$_.Value }) } })
+    dumps = @($dumps | ForEach-Object { @{ path = $_.FullName; bytes = $_.Length } })
+})
+"""
+
+
+def guest_crash(state, seconds, timeout):
+    """What Windows recorded in the last `seconds`, or None if it is silent."""
+    try:
+        done = ssh(state, GUEST_CRASH.replace("@SECONDS@", str(seconds)),
+                   capture_output=True, timeout=timeout)
+        for line in done.stdout.decode(errors="replace").splitlines():
+            if line.startswith("FSWTH_CRASH "):
+                found = json.loads(line.removeprefix("FSWTH_CRASH "))
+                return found if isinstance(found, dict) else None
+    except (subprocess.SubprocessError, OSError, ValueError):
+        pass
+    return None
+
+
+def bugcheck(code):
+    return f"0x{code:X}" + (f" ({BUGCHECKS[code]})" if code in BUGCHECKS else "")
+
+
+def event_bugcheck(event):
+    """The bugcheck code in a System log event, or None."""
+    if event["id"] == 41:
+        data = event.get("data") or ["0"]
+        return int(data[0]) or None if data[0].isdigit() else None
+    if event["id"] == 1001:
+        found = re.search(r"0x([0-9a-fA-F]{8})\b", event.get("message") or "")
+        return int(found[1], 16) if found else None
+    return None
+
+
+def crash_cause(qemu, alive, guest, elapsed):
+    """One sentence: why SSH to the guest was lost."""
+    names = [e["event"] for e in qemu]
+    codes = [c for e in (guest or {}).get("events", []) if (c := event_bugcheck(e))]
+    for event in qemu:
+        if event["event"] == "GUEST_PANICKED":
+            info = event.get("data", {}).get("info") or {}
+            if info.get("type") == "hyper-v":
+                codes.append(info["arg1"])
+    if codes:
+        return f"Windows crashed with bugcheck {bugcheck(codes[0])}"
+    if "GUEST_PANICKED" in names:
+        return "Windows crashed; it gave no bugcheck code"
+    if not alive:
+        if "SHUTDOWN" in names:
+            data = next(e for e in qemu if e["event"] == "SHUTDOWN").get("data", {})
+            who = "the guest" if data.get("guest") else "the host"
+            return f"the VM was shut down by {who} (reason: {data.get('reason', 'not given')})"
+        return "QEMU ended without a shutdown event: it crashed or was killed (out of memory?)"
+    if guest is None:
+        if "RESET" in names:
+            return f"Windows restarted and did not answer within {CRASH_WAIT} s"
+        return (f"Windows did not answer for {CRASH_WAIT} s and no restart was seen: "
+                "it hung, or its network or SSH service failed")
+    ids = {e["id"] for e in guest.get("events", [])}
+    restarted = guest.get("up", elapsed) < elapsed or "RESET" in names
+    if restarted and ids & {41, 6008}:
+        return "Windows restarted unexpectedly and recorded no bugcheck code (a reset, or a crash too early to record)"
+    if restarted and 1074 in ids:
+        return "a program asked Windows to restart (event 1074 names it)"
+    if restarted:
+        return "Windows restarted; its System log does not say why"
+    return "Windows kept running: the SSH connection broke, or the program itself exited with 255"
+
+
+def qemu_alive(state, timeout):
+    """Whether QEMU still runs, asked for at most `timeout` seconds in all.
+
+    One QMP call can take several socket timeouts, so it has its own thread. A
+    slow or failing monitor is not a stopped QEMU.
+    """
+    answer = [True]
+
+    def ask():
+        with contextlib.suppress(OSError, RuntimeError):
+            answer[0] = running(state) is not None
+
+    asker = threading.Thread(target=ask, daemon=True)
+    asker.start()
+    asker.join(timeout=timeout)
+    return answer[0]
+
+
+def crash_record(state, events, started, clock):
+    """Lines that say why SSH was lost. Bounded by CRASH_WAIT, never fatal.
+
+    `started` is the host time and `clock` the monotonic time the program began.
+    """
+    deadline = time.monotonic() + CRASH_WAIT
+    alive, guest = True, None
+    while (left := deadline - time.monotonic()) > 0:
+        alive = qemu_alive(state, min(10, left))
+        left = deadline - time.monotonic()
+        if not alive or left <= 0:
+            break
+        elapsed = int(time.monotonic() - clock) + 1
+        found = guest_crash(state, elapsed, min(60, left))
+        if found is not None:
+            guest = found
+            restarted = found.get("up", elapsed) < elapsed
+            # SSH can answer before Windows has logged the crash, and a first
+            # answer can still come from a Windows that is going down.
+            logged = any(e["id"] == 1074 or event_bugcheck(e) for e in found.get("events", []))
+            reset = any(e["event"] == "RESET" for e in events.since(started))
+            if logged or not (restarted or reset):
+                break
+        time.sleep(min(5, max(0, deadline - time.monotonic())))
+    elapsed = int(time.monotonic() - clock) + 1
+    if not alive:
+        events.join(timeout=min(2, max(0, deadline - time.monotonic())))  # QEMU's last events are still being read
+    qemu = events.since(started)
+    lines = [f"cause: {crash_cause(qemu, alive, guest, elapsed)}"]
+    for event in qemu:
+        at = time.strftime("%H:%M:%SZ", time.gmtime(event.get("timestamp", {}).get("seconds", 0)))
+        lines.append(f"QEMU {at} {event['event']} {json.dumps(event.get('data', {}))}")
+    if not qemu:
+        lines.append("QEMU reported no reset, panic or shutdown"
+                     + (f" (event monitor failed: {events.error})" if events.error else ""))
+    if not alive:
+        with contextlib.suppress(OSError):
+            tail = (state / "qemu.log").read_text(errors="replace").splitlines()[-5:]
+            lines += [f"qemu.log: {line[:300]}" for line in tail]
+    if guest is not None:
+        lines.append(f"Windows answered again; up {guest.get('up')} s")
+        for event in guest.get("events", []):
+            message = " ".join((event.get("message") or "").split())[:400]
+            code = event_bugcheck(event)
+            lines.append(f"Windows event {event['id']} at {event.get('time')}"
+                         + (f" bugcheck {bugcheck(code)}" if code else "") + f": {message}")
+        dumps = guest.get("dumps", [])
+        lines += [f"dump file: {d['path']} ({d['bytes']} bytes, not copied)" for d in dumps]
+        if not dumps:
+            lines.append("no new dump file")
+        kind = guest.get("dump_type")
+        if kind not in (None, 0, 3):
+            lines.append(f"note: CrashDumpEnabled is {kind}, not 3 (small): a crash writes a large "
+                         "dump; re-run runner-tools on the base")
+    return lines
+
+
 def free_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -1407,7 +1642,7 @@ def run_once(base, args):
         phases[name] = round(time.monotonic() - since, 1)
         return time.monotonic()
 
-    config = None
+    config = events = None
     try:
         with exclusive(work):
             port = args.ssh_port or free_port()
@@ -1422,7 +1657,10 @@ def run_once(base, args):
                 arch=guest_arch(config), cpus=config["cpus"], memory_mib=config["memory_mib"]
             )
             mark = time.monotonic()
+            config["events"] = True
             up(work, config)
+            events = GuestEvents(work)
+            events.start()
             wait_ready(work, args.boot_timeout)
             mark = lap("boot", mark)
             balloon = None
@@ -1434,6 +1672,7 @@ def run_once(base, args):
             run([work / "bin/scp", "-q", "-r", program, f"fswth-local:{GUEST_RUN}/program"],
                 timeout=1800)
             mark = lap("upload", mark)
+            program_started = time.time()
             with (results / "console.log").open("wb") as log:
                 sink, tee = log, None
                 if args.echo:
@@ -1459,6 +1698,19 @@ def run_once(base, args):
                     if tee is not None:
                         os.close(sink)
                         tee.join(timeout=60)
+            if summary["exit_code"] == SSH_LOST:
+                # Now, while the guest exists: the copy is deleted below and
+                # a launcher pod keeps only its log.
+                try:
+                    summary["crash"] = crash_record(work, events, program_started, mark)
+                    print(f"SSH ended with {SSH_LOST}. What happened:", flush=True)
+                    for line in summary["crash"]:
+                        print(f"Crash record: {line}", flush=True)
+                except Exception as exc:  # never hide the program's failure
+                    failed = f"failed: {type(exc).__name__}: {exc}"
+                    summary.setdefault("crash", []).append(failed)
+                    with contextlib.suppress(Exception):
+                        print(ascii(f"Crash record: {failed}").strip("'"), flush=True)
             mark = lap("program", mark)
             try:
                 run([work / "bin/scp", "-q", "-r", f"fswth-local:{GUEST_RUN}/results",
@@ -1476,6 +1728,8 @@ def run_once(base, args):
             power_off(work)
             lap("shutdown", mark)
     finally:
+        if events is not None:
+            events.close()
         if config is not None and running(work) is not None:
             print(f"Guest still running; kept {work} for inspection", file=sys.stderr)
         else:

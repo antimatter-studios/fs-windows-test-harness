@@ -15,6 +15,12 @@ Set-Location $Dir
 $keys = Join-Path $env:ProgramData 'ssh\administrators_authorized_keys'
 (Get-Item -LiteralPath $keys -Force).IsReadOnly = $false
 
+# A crash in a throwaway copy must be nameable, and cheap: the code and a small
+# dump (256 KiB), not Windows' default kernel dump, which can write gigabytes.
+$crash = 'HKLM:\SYSTEM\CurrentControlSet\Control\CrashControl'
+Set-ItemProperty -Path $crash -Name CrashDumpEnabled -Value 3 -Type DWord
+Set-ItemProperty -Path $crash -Name LogEvent -Value 1 -Type DWord
+
 # Start-Process joins the arguments with spaces: one holding a space (a path
 # under Program Files) needs its own quotes.
 function Invoke-Installer([string]$Path, [string[]]$Arguments, [int[]]$Ok = @(0)) {

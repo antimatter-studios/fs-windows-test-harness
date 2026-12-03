@@ -10,9 +10,11 @@ import io
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import xml.etree.ElementTree as ET
@@ -2073,7 +2075,7 @@ class RunOnce(unittest.TestCase):
         with (
             patch.object(vm, "ssh", side_effect=ssh),
             patch.object(vm, "run", side_effect=run),
-            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stdout(io.StringIO()) as self.stdout,
             contextlib.redirect_stderr(io.StringIO()),
         ):
             return vm.main([
@@ -2133,6 +2135,50 @@ class RunOnce(unittest.TestCase):
         self.assertEqual(self.summary()["exit_code"], 3)
         self.assertIn("power_off", self.calls)
 
+    def test_lost_ssh_prints_the_crash_record_before_the_copy_goes(self):
+        def record(state, events, started, clock):
+            self.assertTrue(state.is_dir())
+            self.calls.append("record")
+            return ["cause: Windows crashed"]
+
+        with patch.object(vm, "crash_record", side_effect=record):
+            self.assertEqual(self.main(ssh_result=255), 255)
+        self.assertLess(self.calls.index("record"), self.calls.index("power_off"))
+        self.assertIn("Crash record: cause: Windows crashed\n", self.stdout.getvalue())
+        self.assertEqual(self.summary()["crash"], ["cause: Windows crashed"])
+        self.assertEqual(self.summary()["exit_code"], 255)
+
+    def test_a_failing_crash_record_keeps_the_exit_code(self):
+        with patch.object(vm, "crash_record", side_effect=KeyError("x")):
+            self.assertEqual(self.main(ssh_result=255), 255)
+        self.assertIn("Crash record: failed: KeyError", self.stdout.getvalue())
+        self.assertIn("power_off", self.calls)
+
+    def test_an_unprintable_crash_record_keeps_the_exit_code(self):
+        lines = ["cause: \u2603"]
+        real = print
+
+        def ascii_print(*args, **kwargs):
+            "".join(map(str, args)).encode("ascii")
+            real(*args, **kwargs)
+
+        with (
+            patch.object(vm, "crash_record", return_value=lines),
+            patch.object(vm, "print", ascii_print, create=True),
+        ):
+            self.assertEqual(self.main(ssh_result=255), 255)
+        self.assertIn("SSH ended with 255", self.stdout.getvalue())
+        self.assertIn("UnicodeEncodeError", self.stdout.getvalue())
+        self.assertIn("\u2603", self.summary()["crash"][0])
+
+    def test_other_exits_look_for_no_crash(self):
+        for code in (0, 1):
+            with patch.object(vm, "crash_record") as record:
+                self.assertEqual(self.main(ssh_result=code), code)
+            record.assert_not_called()
+            self.assertNotIn("Crash record", self.stdout.getvalue())
+            shutil.rmtree(self.results)
+
     def test_a_timed_out_program_is_still_collected_and_shut_down(self):
         self.assertEqual(
             self.main("--timeout", "5", ssh_result=subprocess.TimeoutExpired("ssh", 5)),
@@ -2168,6 +2214,200 @@ class RunOnce(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "--results"):
             self.main()
         self.assertEqual(self.calls, [])
+
+
+class CrashRecord(unittest.TestCase):
+    """Lost SSH: what QEMU (a fake QMP server) and Windows (fake SSH) say."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="fswth-crash-")
+        self.addCleanup(temp.cleanup)
+        self.state = Path(temp.name)
+        self.now = [1000.0]
+        clock = MagicMock(wraps=time)
+        clock.monotonic.side_effect = lambda: self.now[0]
+        clock.sleep.side_effect = lambda s: self.now.__setitem__(0, self.now[0] + s)
+        for name, value in (("runtime_dir", lambda state, create=True: self.state),
+                            ("time", clock)):
+            patcher = patch.object(vm, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def event(self, name, seconds=5000, **data):
+        return {"event": name, "data": data, "timestamp": {"seconds": seconds, "microseconds": 0}}
+
+    def listen(self, sent, greeting=b'{"QMP": {}}\n'):
+        server = socket.socket(socket.AF_UNIX)
+        self.addCleanup(server.close)
+        server.bind(str(self.state / "events.sock"))
+        server.listen()
+
+        def serve():
+            with server.accept()[0] as conn, conn.makefile("rwb", buffering=0) as stream:
+                stream.write(greeting)
+                if stream.readline():
+                    stream.write(b'{"return": {}, "id": 1}\n')
+                    for event in sent:
+                        stream.write(json.dumps(event).encode() + b"\n")
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        events = vm.GuestEvents(self.state)
+        self.addCleanup(events.close)
+        events.start()
+        events.join(timeout=5)
+        return events
+
+    def record(self, sent=(), answers=(), alive=True):
+        """`answers`: each SSH attempt's reply, None for no reply; the last repeats."""
+        events, replies = self.listen(sent), list(answers) or [None]
+        self.tries = 0
+
+        def ssh(state, command, **kwargs):
+            self.tries += 1
+            self.assertLessEqual(kwargs["timeout"], 60)
+            reply = replies.pop(0) if len(replies) > 1 else replies[0]
+            if reply is None:
+                self.now[0] += min(5, kwargs["timeout"])
+                raise subprocess.CalledProcessError(255, "ssh")
+            return subprocess.CompletedProcess(
+                [], 0, stdout=b"noise\r\nFSWTH_CRASH " + json.dumps(reply).encode() + b"\r\n")
+
+        with (
+            patch.object(vm, "ssh", side_effect=ssh),
+            patch.object(vm, "running", return_value={"running": True} if alive else None),
+        ):
+            # The program began 600 s before SSH was lost, at host time 4000.
+            return vm.crash_record(self.state, events, 4000, self.now[0] - 600)
+
+    KERNEL_POWER = {"id": 41, "time": "18:11:20Z", "message": "The system has\r\nrebooted",
+                    "data": ["209", "0x8", "0x2", "0x0", "0x1"]}
+    RESET = {"guest": True, "reason": "guest-reset"}
+
+    def test_a_crash_and_restart_names_the_bugcheck_and_the_dump(self):
+        back = {"up": 12, "dump_type": 3, "events": [self.KERNEL_POWER], "dumps": [
+            {"path": "C:\\Windows\\Minidump\\1.dmp", "bytes": 262144}]}
+        lines = self.record([self.event("RESET", **self.RESET)], [None, None, back])
+        self.assertEqual(
+            lines[0], "cause: Windows crashed with bugcheck 0xD1 (DRIVER_IRQL_NOT_LESS_OR_EQUAL)")
+        text = "\n".join(lines)
+        self.assertIn("QEMU 01:23:20Z RESET", text)
+        self.assertIn("guest-reset", text)
+        self.assertIn("Windows event 41 at 18:11:20Z bugcheck 0xD1", text)
+        self.assertIn("The system has rebooted", text)
+        self.assertIn("1.dmp (262144 bytes, not copied)", text)
+        self.assertNotIn("CrashDumpEnabled", text)
+        self.assertEqual(self.tries, 3)
+
+    def test_the_code_is_awaited_when_ssh_answers_before_windows_logs_it(self):
+        logged = {"id": 1001, "time": "t", "data": [],
+                  "message": "The bugcheck was: 0x00000024 (0x0000001904fb, 0x1)."}
+        lines = self.record((), [{"up": 5, "events": []}, {"up": 11, "events": [logged]}])
+        self.assertIn("0x24 (NTFS_FILE_SYSTEM)", lines[0])
+
+    def test_event_41_without_a_code_is_not_called_a_crash_code(self):
+        lines = self.record((), [{"up": 5, "events": [dict(self.KERNEL_POWER, data=["0"])]}])
+        self.assertIn("recorded no bugcheck code", lines[0])
+
+    def test_a_requested_restart_is_not_called_a_crash(self):
+        asked = {"id": 1074, "time": "t", "message": "MoUsoCoreWorker.exe", "data": []}
+        lines = self.record((), [{"up": 5, "events": [asked]}])
+        self.assertIn("asked Windows to restart", lines[0])
+        self.assertIn("MoUsoCoreWorker.exe", "\n".join(lines))
+
+    def test_windows_that_kept_running_is_answered_at_once(self):
+        lines = self.record((), [{"up": 900, "dump_type": 7, "events": []}])
+        self.assertIn("Windows kept running", lines[0])
+        self.assertIn("CrashDumpEnabled is 7", lines[-1])
+        self.assertEqual(self.tries, 1)
+
+    def test_silent_windows_is_waited_for_a_bounded_time(self):
+        start = self.now[0]
+        lines = self.record((), [None])
+        self.assertIn("did not answer for 120 s and no restart", lines[0])
+        self.assertLessEqual(self.now[0] - start, vm.CRASH_WAIT)
+
+    def test_a_slow_qemu_and_hanging_ssh_stay_within_the_wait(self):
+        # (10, 4): the deadline falls inside a QEMU check; the others, in SSH.
+        for slow, hang in ((7, 60), (9, 60), (10, 60), (10, 4)):
+            start, given = self.now[0], []
+
+            def alive(state, timeout):
+                self.now[0] += min(slow, timeout)
+                return True
+
+            def guest(state, seconds, timeout):
+                self.assertGreater(timeout, 0)
+                given.append(timeout)
+                self.now[0] += min(hang, timeout)
+
+            with (
+                patch.object(vm, "qemu_alive", side_effect=alive),
+                patch.object(vm, "guest_crash", side_effect=guest),
+            ):
+                vm.crash_record(self.state, MagicMock(error=None, since=lambda t: []),
+                                4000, start - 600)
+            self.assertLessEqual(self.now[0] - start, vm.CRASH_WAIT)
+            self.assertLess(given[-1], 60)
+
+    def test_a_monitor_that_never_answers_is_capped_and_counts_as_alive(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with patch.object(vm, "running", side_effect=lambda state: release.wait(30)):
+            start = time.monotonic()
+            self.assertTrue(vm.qemu_alive(self.state, 0.05))
+            self.assertLess(time.monotonic() - start, 10)
+
+    def test_a_failing_monitor_counts_as_alive(self):
+        with patch.object(vm, "running", side_effect=TimeoutError):
+            self.assertTrue(vm.qemu_alive(self.state, 5))
+
+    def test_a_hyper_v_panic_that_ends_qemu_still_gives_the_code(self):
+        (self.state / "qemu.log").write_text("last words\n")
+        lines = self.record([
+            self.event("GUEST_PANICKED", action="poweroff", info={
+                "type": "hyper-v", "arg1": 0x7A, "arg2": 1, "arg3": 2, "arg4": 3, "arg5": 4}),
+            self.event("SHUTDOWN", guest=True, reason="guest-panic"),
+        ], alive=False)
+        self.assertIn("bugcheck 0x7A (KERNEL_DATA_INPAGE_ERROR)", lines[0])
+        self.assertIn("qemu.log: last words", lines)
+        self.assertEqual(self.tries, 0)
+
+    def test_a_stopped_vm_names_who_stopped_it(self):
+        lines = self.record(
+            [self.event("SHUTDOWN", guest=False, reason="host-signal")], alive=False)
+        self.assertIn("by the host (reason: host-signal)", lines[0])
+
+    def test_a_killed_qemu_is_named(self):
+        self.assertIn("crashed or was killed", self.record(alive=False)[0])
+
+    def test_only_wanted_events_since_the_program_began_are_kept(self):
+        events = self.listen([
+            self.event("RESET", 3999), self.event("BALLOON_CHANGE", actual=1),
+            self.event("RESET", 4000),
+        ])
+        self.assertEqual([e["timestamp"]["seconds"] for e in events.since(4000.9)], [4000])
+
+    def test_without_an_event_monitor_the_run_goes_on(self):
+        events = vm.GuestEvents(self.state)
+        self.addCleanup(events.close)
+        events.start()
+        events.join(timeout=5)
+        self.assertIn("FileNotFoundError", events.error)
+        self.assertEqual(events.since(0), [])
+
+    def test_only_a_run_gets_the_event_monitor(self):
+        config = {"cpus": 2, "memory_mib": 4096, "ssh_port": 22260, "provisioned": True}
+        self.assertNotIn("events.sock", " ".join(map(str, vm.qemu_command(self.state, config))))
+        command = " ".join(map(str, vm.qemu_command(self.state, dict(config, events=True))))
+        self.assertIn(f"-qmp unix:{self.state}/events.sock,server=on,wait=off", command)
+
+    def test_the_guest_reads_the_log_and_never_copies_a_dump(self):
+        for word in ("41,1001,1074,6008", "Minidump", "CrashDumpEnabled"):
+            self.assertIn(word, vm.GUEST_CRASH)
+        for script in ("finish.ps1", "github-runner/tools.ps1"):
+            self.assertIn("CrashDumpEnabled -Value 3", (vm.RESOURCES / script).read_text())
 
 
 class SharedBaseLiveCheck(unittest.TestCase):

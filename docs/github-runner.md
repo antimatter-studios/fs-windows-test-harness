@@ -106,6 +106,10 @@ QEMU, the harness scripts and `github-runner-once.py` as its entrypoint.
   `C:\fswth-hooks`) and the jobs' environment (`--env-json`, a JSON object in
   an environment variable) into the guest.
 - The guest takes the pod's DNS search list, so cluster service names resolve.
+- When Windows crashes, the runner inside it dies, so neither the job's log nor
+  its step summary can say why. The launcher runs outside the VM and prints
+  the `Crash record:` lines ([qemu-vm.md](qemu-vm.md#run-one-program-and-throw-the-guest-away))
+  to the pod log. That log is deleted with the pod: nothing here keeps it longer.
 - When the job ends, it prints the runner's output to the pod log and exits
   with the runner's status.
 
