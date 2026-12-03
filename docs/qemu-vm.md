@@ -249,6 +249,12 @@ python3 scripts/local-vm.py run --program ./my-test --entry test.ps1 \
   3600 s) passed, in which case the results are still collected. A failed
   collection is reported in `run.json` and does not hide the script's result.
 - `--cpus` and `--memory-mib` size the copy without changing the base.
+- If SSH is lost (exit 255), the run waits at most 120 s for Windows to answer
+  again, then prints `Crash record:` lines: the cause, QEMU's reset, panic and
+  shutdown events with their times, Windows' crash events (41, 1001, 1074,
+  6008), and the names and sizes of new dump files. They are also in
+  `run.json`. Dumps are not copied, and the exit status stays 255. `exec` and
+  `ssh` do not do this.
 - If the copy cannot be shut down, it is left running and its state directory
   kept for inspection; the command says where.
 
