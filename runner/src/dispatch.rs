@@ -474,20 +474,34 @@ fn vm_lock_command(action: &str, command: &str) -> Result<String, String> {
     let token = required("FSWTH_VM_LOCK_TOKEN")?;
     let host = required("FSWTH_VM_LOCK_HOST")?;
     let pid = required("FSWTH_VM_LOCK_PID")?;
+    Ok(lock_call(
+        action,
+        command,
+        [&script, &workdir, &run_id, &host, &pid, &token],
+    ))
+}
+
+/// The guest's token-scoped copy of matrix-run-lock.ps1, run by path with
+/// every value a single-quoted literal. Never a loader that decodes or
+/// decompresses a script and runs it through `[ScriptBlock]::Create`:
+/// Windows Defender kills that shape (Behavior:Win32/PShellCobStager.A) and
+/// the ssh session still exits 0 (see run-tests.sh, "AND IT IS PLAIN TEXT").
+fn lock_call(action: &str, command: &str, lease: [&str; 6]) -> String {
+    let [script, workdir, run_id, host, pid, token] = lease;
     let args = format!(
         "& {} -Action {} -Workdir {} -RunId {} -OwnerHost {} -OwnerPid {} -OwnerToken {}",
-        ps_literal(&script),
+        ps_literal(script),
         action,
-        ps_literal(&workdir),
-        ps_literal(&run_id),
-        ps_literal(&host),
-        ps_literal(&pid),
-        ps_literal(&token)
+        ps_literal(workdir),
+        ps_literal(run_id),
+        ps_literal(host),
+        ps_literal(pid),
+        ps_literal(token)
     );
     if action == "Invoke" {
-        Ok(format!("{args} -Command {}", ps_literal(command)))
+        format!("{args} -Command {}", ps_literal(command))
     } else {
-        Ok(args)
+        args
     }
 }
 
@@ -1581,6 +1595,31 @@ mod tests {
             None,
             "no share configured"
         );
+    }
+
+    /// Guarded commands run the shipped helper by path: nothing a virus
+    /// scanner reads as a stager (run-tests.sh, "AND IT IS PLAIN TEXT").
+    #[test]
+    fn a_guarded_vm_command_carries_no_script_loader() {
+        let call = lock_call(
+            "Invoke",
+            "tar -xf - -C 'C:/w'",
+            [
+                "C:/w/.fswth-matrix.lock/t/matrix-run-lock.ps1",
+                "C:/w",
+                "r",
+                "h",
+                "1",
+                "t",
+            ],
+        );
+        assert!(
+            call.starts_with("& 'C:/w/.fswth-matrix.lock/t/matrix-run-lock.ps1' -Action Invoke")
+        );
+        assert!(call.ends_with("-Command 'tar -xf - -C ''C:/w'''"));
+        for loader in ["FromBase64String", "GZipStream", "ScriptBlock]::Create"] {
+            assert!(!call.contains(loader), "{loader} in {call}");
+        }
     }
 
     #[test]

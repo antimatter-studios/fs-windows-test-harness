@@ -166,6 +166,10 @@ if ($RunnerZip) {
 # hold only what jobs build or download into a guest that is thrown away.
 Add-MpPreference -ExclusionPath 'C:\actions-runner', "$env:USERPROFILE\.cargo",
     "$env:USERPROFILE\.rustup", 'C:\fswth-run'
+# Cloud protection uploads what it scans -- our scripts and builds -- to
+# Microsoft. Turn reporting off and never send samples; both settings hold
+# under tamper protection on the LTSC 2024 guest.
+Set-MpPreference -MAPSReporting 0 -SubmitSamplesConsent 2
 
 Write-Output '== installed'
 & 'C:\Program Files\Git\cmd\git.exe' --version

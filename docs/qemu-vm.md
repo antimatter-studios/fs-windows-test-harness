@@ -370,7 +370,9 @@ python3 scripts/local-vm.py down --save
 ```
 
 `--save` first asks Windows to retrim C: (`Optimize-Volume -ReTrim`). The
-disk's `discard=unmap` turns each trimmed range into zeroed clusters. After
+disk's `discard=unmap` turns each trimmed range into zeroed clusters, and
+`detect-zeroes=unmap` stores any write of zeros the same way, so neither costs
+host disk writes. After
 shutdown, `qemu-img convert` flattens the overlay and its base into a new
 `windows.qcow2`, leaving those zeros out. The old base is replaced only once
 the copy is complete, so saving needs free host space for that copy. A failed

@@ -35,7 +35,7 @@ cat > "${BIN}/ssh" <<'PY'
 #!/usr/bin/env python3
 # Stand-in for ssh to the Windows VM. Each call adds one line to the journal:
 # `preflight`, a VM-lock action, or `Invoke <command>` for a guarded command.
-import base64, json, os, re, sys
+import base64, os, re, sys
 
 argv = sys.argv[1:]
 command = argv[-1] if argv else ""
@@ -47,15 +47,15 @@ else:
     encoded = re.search(r"-EncodedCommand\s+(\S+)", command)
     if encoded:
         script = base64.b64decode(encoded.group(1)).decode("utf-16le")
-        for blob in re.findall(r"FromBase64String\('([A-Za-z0-9+/=]+)'\)", script):
-            try:
-                params = json.loads(base64.b64decode(blob))
-                entry = (params["action"] + " " + params["command"]).strip()
-                break
-            except Exception:
-                continue
+        named = re.search(r"-Action '(\w+)'", script)
+        given = re.search(r"-Command '((?:[^']|'')*)'", script)
+        if named:
+            entry = (named.group(1) + " " + given.group(1).replace("''", "'")).strip()
+        nonce = re.search(r"-Nonce '([0-9a-f]+)'", script)
     if entry == "Acquire":
         print("[run-tests] VM matrix lock acquired: stand-in")
+    if encoded and nonce:                     # the helper's last line
+        print("[fswth-lock] done " + nonce.group(1))
 
 with open(os.environ["STAND_IN_JOURNAL"], "a") as journal:
     journal.write(entry.replace("\n", " ") + "\n")
