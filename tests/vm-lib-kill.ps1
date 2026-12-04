@@ -90,6 +90,11 @@ function Invoke-Case {
     $env:FSWTH_TEST_DIAG = Join-Path $tmp "$Mode-diag"
     $env:FSWTH_TEST_PIDS = Join-Path $tmp "$Mode.pids"
     $env:FSWTH_TEST_BINARYCMD = "echo FSWTH-READY& $Tail & rem $marker"
+    # The child writes to stderr when its op fails. Under 'Stop' that
+    # stderr, redirected, is a terminating NativeCommandError here too:
+    # the same trap this file tests. 'Continue' for this function only
+    # sends it to the capture file, and the exit code is checked below.
+    $ErrorActionPreference = 'Continue'
     & powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass `
         -File $driver *> $capture
     $exitCode = $LASTEXITCODE
