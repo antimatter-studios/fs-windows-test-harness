@@ -1405,6 +1405,16 @@ class RunnerTools(unittest.TestCase):
         ):
             self.assertTrue(line in script, f"tools.ps1 lacks: {line}")
 
+    def test_the_installer_stops_defender_sending_samples_to_microsoft(self):
+        """Cloud protection uploads what it scans: our scripts, our builds.
+
+        MAPSReporting 0 turns cloud reporting off, SubmitSamplesConsent 2
+        never sends samples. Both hold under tamper protection on the
+        Windows 11 IoT Enterprise LTSC 2024 guest.
+        """
+        script = (vm.RUNNER_PAYLOAD / "tools.ps1").read_text()
+        self.assertIn("Set-MpPreference -MAPSReporting 0 -SubmitSamplesConsent 2", script)
+
     def test_runner_tools_installs_in_the_guest_then_saves_the_reset_point(self):
         steps = []
         with (
