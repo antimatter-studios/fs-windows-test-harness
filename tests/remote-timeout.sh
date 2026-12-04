@@ -64,7 +64,7 @@ cat > "${BIN}/ssh" <<'PY'
 #!/usr/bin/env python3
 # Stand-in for ssh to the Windows VM. Works out which VM-lock action the
 # command carries and either answers it at once or never returns.
-import base64, json, os, re, sys, time
+import base64, os, re, sys, time
 
 argv = sys.argv[1:]
 command = argv[-1] if argv else ""
@@ -73,6 +73,7 @@ if command == "echo OK":                     # run-tests.sh's preflight probe
     sys.exit(0)
 
 action = "other"
+nonce = None
 encoded = re.search(r"-EncodedCommand\s+(\S+)", command)
 if encoded:
     script = base64.b64decode(encoded.group(1)).decode("utf-16le")
@@ -80,12 +81,10 @@ if encoded:
     if "$ProgressPreference = 'SilentlyContinue'" not in script:
         print("#< CLIXML", file=sys.stderr)
         print("<Objs>Preparing modules for first use.</Objs>", file=sys.stderr)
-    for blob in re.findall(r"FromBase64String\('([A-Za-z0-9+/=]+)'\)", script):
-        try:
-            action = json.loads(base64.b64decode(blob))["action"]
-            break
-        except Exception:
-            continue
+    named = re.search(r"-Action '(\w+)'", script)
+    if named:
+        action = named.group(1)
+    nonce = re.search(r"-Nonce '([0-9a-f]+)'", script)
 else:
     named = re.search(r"-Action\s+'?(\w+)", command)
     if named:
@@ -99,6 +98,8 @@ if action == os.environ.get("STAND_IN_HANG", ""):
         time.sleep(3600)
 if action == "Acquire":
     print("[run-tests] VM matrix lock acquired: stand-in")
+if nonce:                                    # the helper's last line
+    print("[fswth-lock] done " + nonce.group(1))
 sys.exit(0)
 PY
 

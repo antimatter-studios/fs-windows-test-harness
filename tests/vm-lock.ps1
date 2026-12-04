@@ -21,10 +21,13 @@ function Invoke-Lock {
         [string]$RunId,
         [string]$Token,
         [string]$Command = '',
-        [int]$LeaseSeconds = 300
+        [int]$LeaseSeconds = 300,
+        [string]$Nonce = ''
     )
 
     Remove-Item -LiteralPath $capture -Force -ErrorAction SilentlyContinue
+    $extra = @()
+    if ($Nonce) { $extra = @('-Nonce', $Nonce) }
     & powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass `
         -File $lockScript `
         -Action $Action `
@@ -34,7 +37,7 @@ function Invoke-Lock {
         -OwnerPid '99999999' `
         -OwnerToken $Token `
         -LeaseSeconds $LeaseSeconds `
-        -Command $Command *> $capture
+        -Command $Command @extra *> $capture
     $exitCode = $LASTEXITCODE
     $output = if (Test-Path -LiteralPath $capture) {
         Get-Content -LiteralPath $capture -Raw
@@ -176,6 +179,18 @@ try {
         Assert-True ((Invoke-Lock Acquire "after-$bad" "after-$bad-token").ExitCode -eq 0) "aged $bad metadata recovers"
         Assert-True ((Invoke-Lock Release "after-$bad" "after-$bad-token").ExitCode -eq 0) "aged $bad replacement releases"
     }
+
+    # Every exit ends with the caller's nonce, a refusal as much as a success:
+    # run-tests.sh takes exit 0 without it for a PowerShell that was killed.
+    Assert-True ($first.Output -notmatch 'fswth-lock') 'no nonce, no confirmation line'
+    $acquired = Invoke-Lock Acquire 'nonce-run' 'nonce-token' -Nonce 'a1b2c3'
+    Assert-True ($acquired.ExitCode -eq 0 -and $acquired.Output -match '\[fswth-lock\] done a1b2c3\s*$') "Acquire confirms its nonce last: $($acquired.Output)"
+    $refused = Invoke-Lock Acquire 'other-run' 'other-token' -Nonce 'd4e5f6'
+    Assert-True ($refused.ExitCode -eq 73 -and $refused.Output -match '\[fswth-lock\] done d4e5f6') "a refused Acquire confirms its nonce: $($refused.Output)"
+    $verified = Invoke-Lock Verify 'nonce-run' 'nonce-token' -Nonce '0f0f'
+    Assert-True ($verified.ExitCode -eq 0 -and $verified.Output -match '\[fswth-lock\] done 0f0f\s*$') 'Verify confirms its nonce'
+    $released = Invoke-Lock Release 'nonce-run' 'nonce-token' -Nonce 'beef'
+    Assert-True ($released.ExitCode -eq 0 -and $released.Output -match '\[fswth-lock\] done beef\s*$') 'Release confirms its nonce last'
 
     Write-Output 'vm-lock tests passed'
 }

@@ -464,9 +464,20 @@ if [[ "${NEEDS_VM}" == "1" ]]; then
     # of these streamed lock calls -- Acquire (rust-fs-ntfs run 36887143883),
     # the Verify before the ship (36683514330) and the Release at the end
     # (36685662539) -- while the far more numerous guarded commands, which
-    # never read stdin, did not hang once. So the helper is gzipped into the
-    # encoded command (about 12,300 characters, well inside Windows' 32,767),
-    # and lock calls run `ssh -n`.
+    # never read stdin, did not hang once. So the helper rides in the
+    # encoded command, and lock calls run `ssh -n`.
+    #
+    # AND IT IS PLAIN TEXT: `& { <helper> } -Action '...' ...`, every value a
+    # single-quoted literal. v4.3.0 and v4.4.0 gzipped and base64-encoded it,
+    # unpacked it with GZipStream and ran it through [ScriptBlock]::Create.
+    # Windows Defender calls that shape Behavior:Win32/PShellCobStager.A and
+    # kills powershell.exe, and the ssh session still exits 0: Acquire
+    # "succeeded" with no lock taken, and the run failed later at an scp into
+    # the lock folder that was never made. So nothing sent to the guest may
+    # use FromBase64String, GZipStream or [ScriptBlock]::Create
+    # (tests/vm-lock-loader.sh), and every lock action must end by echoing
+    # this call's nonce: exit 0 without it is a PowerShell that never
+    # finished, and fails the run.
     VM_LOCK_RUN_ID="$(python3 -c 'import time; print(time.time_ns())')"
     VM_LOCK_OWNER_HOST="$(hostname 2>/dev/null || printf unknown)"
     VM_LOCK_OWNER_PID="$$"
@@ -487,60 +498,74 @@ if [[ "${NEEDS_VM}" == "1" ]]; then
     export FSWTH_VM_LOCK_HOST="${VM_LOCK_OWNER_HOST}" FSWTH_VM_LOCK_PID="${VM_LOCK_OWNER_PID}"
 
     vm_lock_encoded_command() {
-        local action="$1" command="${2:-}"
+        local action="$1" command="${2:-}" nonce="${3:-}"
         python3 - "${action}" "${VM_WORKDIR}" "${VM_LOCK_RUN_ID}" \
             "${VM_LOCK_OWNER_HOST}" "${VM_LOCK_OWNER_PID}" \
             "${VM_LOCK_OWNER_TOKEN}" "${VM_LOCK_LEASE_SECONDS}" \
-            "${VM_LOCK_HELPER_PATH}" "${command}" \
+            "${VM_LOCK_HELPER_PATH}" "${command}" "${nonce}" \
             "${harness_root}/scripts/vm/matrix-run-lock.ps1" <<'PYEOF'
 import base64
-import gzip
-import json
 import sys
 
 keys = ("action", "workdir", "run_id", "owner_host", "owner_pid", "owner_token",
-        "lease_seconds", "helper_path", "command")
+        "lease_seconds", "helper_path", "command", "nonce")
 params = dict(zip(keys, sys.argv[1:-1]))
-params_b64 = base64.b64encode(json.dumps(params).encode("utf-8")).decode("ascii")
+
+
+def literal(value):
+    return "'" + value.replace("'", "''") + "'"
+
+
 if params["action"] == "Invoke":
     # The token-scoped copy shipped after Acquire; keeps the command short.
-    load = "$script = $params.helper_path"
+    target = literal(params["helper_path"])
 else:
-    with open(sys.argv[-1], "rb") as f:
-        helper_b64 = base64.b64encode(gzip.compress(f.read(), mtime=0)).decode("ascii")
-    load = rf'''$zipped = New-Object IO.MemoryStream(,[Convert]::FromBase64String('{helper_b64}'))
-$gunzip = New-Object IO.Compression.GZipStream($zipped, [IO.Compression.CompressionMode]::Decompress)
-$reader = New-Object IO.StreamReader($gunzip, [Text.Encoding]::UTF8)
-$script = [ScriptBlock]::Create($reader.ReadToEnd())
-$reader.Dispose()'''
-command = rf'''
-$ProgressPreference = 'SilentlyContinue'
-$paramsJson = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{params_b64}'))
-$params = $paramsJson | ConvertFrom-Json
-{load}
-& $script `
-    -Action $params.action `
-    -Workdir $params.workdir `
-    -RunId $params.run_id `
-    -OwnerHost $params.owner_host `
-    -OwnerPid $params.owner_pid `
-    -OwnerToken $params.owner_token `
-    -LeaseSeconds ([int]$params.lease_seconds) `
-    -Command $params.command
-if (-not $?) {{ exit 1 }}
-'''
+    # Whole-line comments and blank lines go, to keep the command short; the
+    # helper has no here-strings, so no such line is part of a value.
+    with open(sys.argv[-1], encoding="utf-8") as f:
+        lines = [line for line in f.read().splitlines()
+                 if line.strip() and not line.lstrip().startswith("#")]
+    target = "{\n" + "\n".join(lines) + "\n}"
+args = [
+    "-Action " + literal(params["action"]),
+    "-Workdir " + literal(params["workdir"]),
+    "-RunId " + literal(params["run_id"]),
+    "-OwnerHost " + literal(params["owner_host"]),
+    "-OwnerPid " + literal(params["owner_pid"]),
+    "-OwnerToken " + literal(params["owner_token"]),
+    "-LeaseSeconds " + str(int(params["lease_seconds"])),
+    "-Command " + literal(params["command"]),
+]
+if params["nonce"]:
+    args.append("-Nonce " + literal(params["nonce"]))
+command = ("$ProgressPreference = 'SilentlyContinue'\n"
+           "& " + target + " " + " ".join(args) + "\n"
+           "if (-not $?) { exit 1 }\n")
 print(base64.b64encode(command.encode("utf-16le")).decode("ascii"))
 PYEOF
     }
 
-    # vm_lock_remote ACTION -- one VM-lock action, bounded, stdin closed.
+    # vm_lock_remote ACTION -- one VM-lock action, bounded, stdin closed. The
+    # helper's last line, `[fswth-lock] done <nonce>`, must come back with
+    # this call's nonce; it is checked here and not printed.
     vm_lock_remote() {
-        local action="$1" encoded
-        encoded="$(vm_lock_encoded_command "${action}")"
+        local action="$1" encoded nonce out rc=0
+        nonce="$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
+        encoded="$(vm_lock_encoded_command "${action}" "" "${nonce}")"
         # shellcheck disable=SC2086,SC2029
-        harness_bounded "${REMOTE_TIMEOUT}" "VM lock ${action} (ssh ${VM_HOST})" \
+        out="$(harness_bounded "${REMOTE_TIMEOUT}" "VM lock ${action} (ssh ${VM_HOST})" \
             ssh -n ${SSH_OPTS:-} "${VM_HOST}" \
-            "powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}"
+            "powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}")" \
+            || rc=$?
+        out="${out//$'\r'/}"
+        if [[ -n "${out}" ]]; then
+            printf '%s\n' "${out}" | grep -v '^\[fswth-lock\] done ' || true
+        fi
+        if [[ "${rc}" -eq 0 ]] && ! grep -qx "\[fswth-lock\] done ${nonce}" <<< "${out}"; then
+            echo "[run-tests] VM lock ${action} (ssh ${VM_HOST}): PowerShell exited 0 but never confirmed the call (nonce ${nonce}); it did not finish. An antivirus may have killed powershell.exe -- check the guest's Windows Defender history (Get-MpThreatDetection)" >&2
+            return 75
+        fi
+        return "${rc}"
     }
 
     # vm_lock_invoke COMMAND [LABEL] [SECONDS] -- COMMAND under the lease,
