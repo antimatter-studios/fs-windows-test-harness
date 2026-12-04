@@ -468,7 +468,7 @@ class LocalVM(unittest.TestCase):
             ):
                 text = " ".join(vm.qemu_command(self.state, self.config))
                 self.assertIn(
-                    f"format=qcow2,discard=unmap,file={self.state / image}", text
+                    f"format=qcow2,discard=unmap,detect-zeroes=unmap,file={self.state / image}", text
                 )
                 self.assertIn(f"format=raw,file={self.state / variables}", text)
                 other = "windows.qcow2" if disk == "overlay" else "run.qcow2"
@@ -1329,7 +1329,7 @@ class LocalVM(unittest.TestCase):
         self.assertEqual(order, ["reset", "virtiofsd", "qemu"])
         command = launch.call_args.args[0]
         self.assertIn(
-            f"if=none,id=system,format=qcow2,discard=unmap,file={self.state / vm.RUN_DISK}",
+            f"if=none,id=system,format=qcow2,discard=unmap,detect-zeroes=unmap,file={self.state / vm.RUN_DISK}",
             command,
         )
         self.assertIn(f"if=pflash,format=raw,file={self.state / vm.RUN_VARS}", command)
