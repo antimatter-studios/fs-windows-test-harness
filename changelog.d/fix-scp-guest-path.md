@@ -1,3 +1,0 @@
-### Fixed
-
-- **A run takes the VM lock on a guest where Windows Defender is on.** The lock helper went to Windows gzipped and base64-encoded and was run through `[ScriptBlock]::Create`. Defender reads that shape as `Behavior:Win32/PShellCobStager.A` and killed PowerShell, but the ssh session still exited 0. The run carried on with no lock and failed later at an unrelated upload (`dest open ".../.fswth-matrix.lock/<token>/matrix-run-lock.ps1": No such file or directory`). The helper now goes as plain PowerShell. Each lock action also has to echo back a nonce made for that call, so a PowerShell that exits 0 without finishing fails the run at once, with a message that says an antivirus may have killed it.

@@ -8,6 +8,53 @@ pull request; a release gathers them into a section here.
 
 ## [Unreleased]
 
+## v4.7.0 — 2026-12-04
+
+### Added
+
+- **A run that loses SSH says why.** When SSH to the guest ends with 255, `local-vm.py run` waits at most 120 s for Windows to come back, then prints the cause, QEMU's reset, panic and shutdown events with times, Windows' crash events with the bugcheck code, and the names of new dump files. The exit status stays 255. (#95)
+
+- **`prepare` reads and fills a shared media cache.** Each pinned download is looked for in the local media folder, then an S3 bucket (`fswth-media` on the Ryzen's Garage, configured by `~/.config/garage/fswth-media.env`), then its original source; anything downloaded from the source is uploaded to the bucket. Cached files are verified against their pinned SHA-256 like downloads, and a cache that is missing, unreachable or wrong only costs the download. (#84)
+
+- **A guest gives back the memory it is not using, during a job.** `runner-tools` installs virtio-win's balloon driver and service, and from then on the base's guests have a balloon device. While `local-vm.py run` runs a program, a controller reads the guest's own memory statistics every 5 s and keeps the balloon at what the guest uses plus a 768 MiB margin, never below 1 GiB or above `-m`. It shrinks when more than twice the margin is spare and grows at once when less than half is left. A sample whose QMP reply fails is skipped, and the controller gives up only after six failures in a row. `run.json` records the controller's samples, and the run's log ends with one `Balloon:` line: how many samples were taken and skipped, the smallest and largest size the guest held against its `-m`, and how many times the target changed, or why there were no samples. Measured on the Ryzen: a 4 GiB guest running rust-fs-xfs's whole Windows job held 1.5–2.6 GiB of host memory for most of it (peak 3.5 GiB), against all 4 GiB without; 730/730 tests green.
+
+- **Windows jobs can share a compile cache.** `runner-tools` installs sccache 0.19.0 (pinned by size and SHA-256) into the base. When a launcher has `SCCACHE_BUCKET` set, `github-runner-once.py` passes its `SCCACHE_*` settings, and the S3 key that goes with them (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`), to the job. The guest then starts the sccache server before the runner and builds Rust through it (`RUSTC_WRAPPER`), unless the job sets its own wrapper. The runner's log and `sccache-stats.txt` in the results show the job's hits and misses. Every job used to compile all of its dependencies from nothing in a fresh guest. Without `SCCACHE_BUCKET`, jobs run as before.
+- **`scripts/sccache-prune.py` keeps the compile cache from growing without end.** Run daily, it deletes objects written more than `--days` ago (default 14), page by page through the bucket listing, with requests signed by curl as the media cache's are. `--dry-run` reports what it would delete.
+
+- **`local-vm.py run` runs one program in a throwaway copy of the guest.** It boots a copy of the provisioned base, uploads a directory, runs one PowerShell script, copies its results and a `run.json` of timings back, then powers the copy off and deletes it. The base is never written, so every run starts clean. Because the copy is deleted, QEMU quits at once rather than waiting for Windows to shut down, which saves about 24 s a run (16.5 to 33.6 s across six runs on the Ryzen); bases and guests stopped with `down` still shut down cleanly. (#82, #90)
+- **`github-runner-once.py` runs one GitHub Actions job in that throwaway guest.** It installs the pinned GitHub runner, registers it with a single-use just-in-time configuration read from standard input, takes one job and is destroyed (`docs/github-runner.md`). (#82)
+
+- **`local-vm.py runner-tools` installs what GitHub jobs expect into the base.** That is Git for Windows, PowerShell 7, the Visual Studio C++ Build Tools, rustup with the pinned Rust toolchain, Python 3 with PyYAML (also as `python3`), jq 1.8.2 and the actions runner, all pinned by SHA-256 in `scripts/local-vm/github-runner/tools.json`. It then saves the result as the reset point. It skips what an earlier run installed, so it can be re-run to add a tool. Jobs no longer download the runner. Git's `bin` comes before its `usr\bin` on `PATH`, as on GitHub's hosted Windows runner, so `shell: bash` steps and `.sh` hooks get GNU tools such as `sort` ahead of System32's, and jobs may replace the bootstrap SSH keys for localhost testing. (#85, #86, #87, #93, #94)
+- **`local-vm.py publish-base TARGET` publishes the stopped base for launcher pods.** It writes a readable copy to `TARGET/<timestamp>` and points `TARGET/current` at it. (#85)
+- **The `vm-runner` image runs one GitHub job per pod in a throwaway guest.** It is published as `ghcr.io/antimatter-studios/fswth-vm-runner`. `github-runner-once.py` reads ARC's `ACTIONS_RUNNER_INPUT_JITCONFIG`, and passes the pod's job-started hooks (`--hooks`), the jobs' environment (`--env-json`) and the host's DNS search list into the guest. With `--print-console` the runner's output reaches the pod log as it arrives (`local-vm.py run --echo`). (#85, #87)
+
+- **The local QEMU guest runs on Linux x86_64 hosts with KVM.** The guest's architecture follows the host's: an x86_64 host prepares, installs and runs the x64 build of the same Windows 11 IoT Enterprise LTSC 2024 evaluation (`q35`, OVMF, Hyper-V enlightenments), with the same commands, reset point and shared-base instances. `prepare` downloads only its own architecture's media, and `vm.json` records the guest's `arch`. ARM64 hosts are unchanged, and existing state stays ARM64. (#81, #93)
+
+### Changed
+
+- **The base writes a small crash dump.** `provision` and `runner-tools` set `CrashDumpEnabled` to 3 (256 KiB). Windows' default is a kernel dump, up to gigabytes per crash. An existing base changes when `runner-tools` is run on it again.
+
+- **Provisioning turns off Windows Update in the guest.** Updates in a throwaway copy rebooted it mid-job on the Ryzen. The update policy now points at a nonexistent server and the update services are disabled; bases are updated deliberately (`docs/qemu-vm.md`). (#82)
+
+- **Runs share one Windows guest safely.** Concurrent consumer commands register against the shared guest, and shutdown waits for all live runs to finish. (#78)
+
+### Fixed
+
+- **A `[groups]` filter selects the same scenarios for listing and running, and gets the preflight, the matrix lock and the ship phase (#70).** `run-tests.sh <group>` matched the filter against scenario names only, so a group of VM scenarios ran with no lock and with whatever scripts the guest already held. It now selects the scenarios the runner will run, and a group of host-only scenarios still does not touch the VM. `run-tests.sh --list [PATTERN]` expands a `[groups]` filter the same way when no scenario name matches; a scenario name still wins. (#74, #76)
+
+- **A guest's writes of zeros no longer reach the host disk.** The run disk
+  takes `detect-zeroes=unmap`, so a range Windows fills with zeros, such as a
+  fixed VHD it allocates or a mostly empty disk image it copies, is stored as
+  zero clusters in the overlay instead of as data. It still reads as zeros.
+
+- **A run takes the VM lock on a guest where Windows Defender is on.** The lock helper went to Windows gzipped and base64-encoded and was run through `[ScriptBlock]::Create`. Defender reads that shape as `Behavior:Win32/PShellCobStager.A` and killed PowerShell, but the ssh session still exited 0. The run carried on with no lock and failed later at an unrelated upload (`dest open ".../.fswth-matrix.lock/<token>/matrix-run-lock.ps1": No such file or directory`). The helper now goes as plain PowerShell. Each lock action also has to echo back a nonce made for that call, so a PowerShell that exits 0 without finishing fails the run at once, with a message that says an antivirus may have killed it.
+
+- **An op whose mount process has already exited no longer fails.** The mount-op-unmount scripts tree-kill the mount with `taskkill` once the op is done. When the mount had already exited, taskkill's "process not found" became a terminating error under the scripts' error preference, and a step whose op had worked exited 1 (seen on `win-rmdir` in the smoke job). The kill now ignores a process that is gone, still tree-kills a live one, and the step's exit code comes from the op alone.
+
+### Security
+
+- **The runner guest no longer sends our scripts and samples to Microsoft.** `runner-tools` sets Defender's cloud reporting off (`MAPSReporting 0`) and sample submission to never (`SubmitSamplesConsent 2`), which holds under tamper protection on the Windows 11 IoT Enterprise LTSC 2024 guest. Refresh an existing runner base with `local-vm.py runner-tools` and republish it.
+
 ## v4.6.0 — 2026-11-03
 
 ### Added
