@@ -310,7 +310,7 @@ CI (`.github/workflows/ci.yml`), every job running the same task as above:
 | `runner unit tests` | `chore test` |
 | `state-machine integration test` | `chore state-machine`, `chore remote-timeout`, `chore vm-decision`, `chore output-budget`, `chore agents-core` |
 | `config (schemas, examples, negative fixtures)` | `chore config` |
-| `smoke (windows-latest, …)` | `tests/chkdsk-verdict.ps1`, `tests/vm-lock.ps1`, the VM-workdir lock contention check, `chore smoke` |
+| `smoke (windows-latest, …)` | `tests/chkdsk-verdict.ps1`, `tests/vm-lib-kill.ps1`, `tests/vm-lock.ps1`, the VM-workdir lock contention check, `chore smoke` |
 | `ci-ok` | the single required check: every job above ran and succeeded, and none is missing from its `needs` |
 
 **Do not point `chore smoke` at a shared Windows VM from an agent** unless you

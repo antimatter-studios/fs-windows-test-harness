@@ -27,6 +27,24 @@ function Resolve-MountedPath {
     return "${DriveLetter}:\$rel"
 }
 
+function Stop-ProcessTree {
+    # Kill a process and every process it started (taskkill /T /F).
+    #
+    # The process may already be gone: a mount binary can exit on its
+    # own before the op's finally block gets here. That is not a failure
+    # of the op, so nothing in here throws. Under the file's
+    # ErrorActionPreference 'Stop', `taskkill 2>&1` turns taskkill's
+    # "process not found" on stderr into a terminating
+    # NativeCommandError, which made a passed op exit 1. The preference
+    # is relaxed for this function's scope only, and any error left is
+    # swallowed: the caller's exit code comes from the op alone.
+    param([Parameter(Mandatory=$true)] [int]$Id)
+    $ErrorActionPreference = 'Continue'
+    try {
+        & taskkill.exe /T /F /PID $Id 2>&1 | Out-Null
+    } catch {}
+}
+
 function Invoke-WithMount {
     # Mount the volume, run a scriptblock with the drive letter
     # available, then unmount unconditionally (try/finally).
@@ -122,7 +140,7 @@ function Invoke-WithMount {
         } catch {}
         Start-Sleep -Milliseconds 2500  # quiesce window for WinFsp to flush dirty pages to .img
         # Tree-kill (cmd.exe wrapper + child mount binary).
-        & taskkill.exe /T /F /PID $proc.Id 2>&1 | Out-Null
+        Stop-ProcessTree -Id $proc.Id
         for ($i = 0; $i -lt 20; $i++) {
             Start-Sleep -Milliseconds 250
             if (-not (Get-Process -Id $proc.Id -EA SilentlyContinue)) { break }

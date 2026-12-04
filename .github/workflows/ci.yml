@@ -360,6 +360,10 @@ jobs:
         shell: pwsh
         run: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tests/local-vm-policy.ps1
 
+      - name: an op whose mount already exited still passes; a live mount is tree-killed
+        shell: powershell
+        run: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tests/vm-lib-kill.ps1
+
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
