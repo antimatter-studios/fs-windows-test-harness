@@ -34,6 +34,33 @@ def target(tags, ref):
     return tags.get(ref + "^{}", tags.get(ref))
 
 
+def push_latest(lease, refspec):
+    push = subprocess.run(
+        ["git", "push", f"--force-with-lease={LATEST}:{lease}", "origin", refspec],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    print(push.stdout, end="")
+    return push
+
+
+def recreate_latest(lease, commit):
+    # A fresh ref to the workflows already on main needs no workflow permission.
+    # Preserve latest when the target would publish different workflows.
+    git("fetch", "--quiet", "--no-tags", "origin", "refs/heads/main")
+    if git("diff", "--name-only", "FETCH_HEAD", commit, "--", ".github/workflows"):
+        raise RuntimeError("The release workflows differ from main. Latest was not deleted.")
+
+    if push_latest(lease, f":{LATEST}").returncode:
+        return False
+    if push_latest("", f"{commit}:{LATEST}").returncode == 0:
+        return True
+    if not remote_tags(LATEST).get(LATEST):
+        raise RuntimeError("Latest is absent after deletion. Rerun the release workflow to recreate it.")
+    return False
+
+
 def update(requested_tag):
     if requested_tag is not None and version(requested_tag) is None:
         print(f"Ignoring {requested_tag}: only plain vX.Y.Z releases move latest.")
@@ -79,10 +106,11 @@ def update(requested_tag):
 
         commit = git("rev-parse", "FETCH_HEAD^{commit}")
         # An empty expected value requires that latest still be absent.
-        push = subprocess.run(
-            ["git", "push", f"--force-with-lease={LATEST}:{latest_oid}", "origin", f"{commit}:{LATEST}"]
-        )
-        if push.returncode == 0:
+        push = push_latest(latest_oid, f"{commit}:{LATEST}")
+        moved = push.returncode == 0
+        if not moved and latest_oid and "without `workflows` permission" in push.stdout:
+            moved = recreate_latest(latest_oid, commit)
+        if moved:
             print(f"Moved latest to {candidate} ({commit}).")
             return
         if remote_tags(LATEST).get(LATEST, "") == latest_oid:

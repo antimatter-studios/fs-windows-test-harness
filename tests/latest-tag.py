@@ -56,6 +56,36 @@ class LatestTag(unittest.TestCase):
         self.update("v4.7.0")
         self.assertEqual(self.latest(), commit)
 
+    def test_recreates_latest_when_workflow_permission_blocks_update(self):
+        old = self.release("v4.6.0")
+        self.update("v4.6.0")
+        workflows = self.repo / ".github/workflows"
+        workflows.mkdir(parents=True)
+        (workflows / "ci.yml").write_text("name: Changed CI\n")
+        self.git("add", ".github")
+        self.git("commit", "-m", "change CI")
+        commit = self.release("v4.7.0")
+        hook = self.origin / "hooks/pre-receive"
+        hook.write_text(
+            "#!/bin/sh\n"
+            "while read -r old new ref; do\n"
+            "  case $old:$new in 0000000000000000000000000000000000000000:*|"
+            "*:0000000000000000000000000000000000000000) continue ;; esac\n"
+            "  if [ \"$ref\" = refs/tags/latest ]; then\n"
+            "    echo 'refusing to update workflow without `workflows` permission' >&2\n"
+            "    exit 1\n"
+            "  fi\n"
+            "done\n"
+        )
+        hook.chmod(0o755)
+        self.git("push", "origin", f"{old}:refs/heads/main")
+        self.assertIn("workflows differ from main", self.update("v4.7.0", status=1))
+        self.assertEqual(self.latest(), old)
+
+        self.git("push", "origin", "HEAD:refs/heads/main")
+        self.update("v4.7.0")
+        self.assertEqual(self.latest(), commit)
+
     def test_same_version_again(self):
         commit = self.release("v4.7.0")
         self.update("v4.7.0")

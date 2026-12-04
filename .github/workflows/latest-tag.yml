@@ -11,6 +11,10 @@ permissions:
 jobs:
   latest:
     if: github.event_name == 'workflow_dispatch' || !github.event.deleted
+    # Keep release jobs from racing during delete and create.
+    concurrency:
+      group: update-latest-tag
+      queue: max
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
