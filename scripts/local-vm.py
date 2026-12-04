@@ -765,8 +765,11 @@ def qemu_command(state, config, install=False, share=False):
         "-daemonize",
         # discard=unmap passes Windows' TRIM to the qcow2, so freed clusters
         # read as zeros and are dropped when down --save flattens the disk.
+        # detect-zeroes=unmap stores a guest write of zeros as zero clusters,
+        # not as data: jobs that zero-fill fixed VHDs and copy mostly empty
+        # disk images otherwise write every one of those bytes to the host.
         "-drive",
-        f"if=none,id=system,format=qcow2,discard=unmap,file={state / disk}"
+        f"if=none,id=system,format=qcow2,discard=unmap,detect-zeroes=unmap,file={state / disk}"
         + (",backing.read-only=on" if config.get("base_state") else ""),
         "-device",
         "nvme,drive=system,serial=FSWTHBOOT,bootindex=1",
