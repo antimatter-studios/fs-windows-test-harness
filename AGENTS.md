@@ -344,6 +344,11 @@ on a throwaway runner.
   the external program (`ssh`, `scp`), never a shell function: killing a
   function's subshell orphans its `ssh`. The lock helper travels inside the
   encoded command, not on stdin -- the streamed version is where CI hung.
+- **Nothing sent to the guest is a script loader.** No `FromBase64String`,
+  `GZipStream` or `[ScriptBlock]::Create` in a command: Windows Defender
+  kills that shape as `PShellCobStager` and ssh still exits 0. Every lock
+  action echoes its call's nonce, and exit 0 without it fails the run
+  (`tests/vm-lock-loader.sh`).
 - **A schema change lands with a negative fixture.** `tests/config-fixtures/`
   holds configs that must be rejected, each with an `expect.txt` naming the
   reason; both the runner's loader and `tests/validate-configs.py` are held

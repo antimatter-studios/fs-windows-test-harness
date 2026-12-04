@@ -15,7 +15,12 @@ param(
     [ValidatePattern('^[A-Za-z0-9-]{1,128}$')]
     [string]$OwnerToken,
     [ValidateRange(1, 86400)] [int]$LeaseSeconds = 1800,
-    [string]$Command = ''
+    [string]$Command = '',
+    # Echoed as the last line of every exit. The caller requires it: a
+    # powershell.exe that an antivirus killed still ends the ssh session
+    # with exit 0, and only this line tells that apart from success.
+    [ValidatePattern('^[0-9a-f]{0,64}$')]
+    [string]$Nonce = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -62,9 +67,14 @@ function Write-Owner($value) {
     }
 }
 
+function Exit-Lock([int]$Code) {
+    if ($Nonce) { [Console]::Out.WriteLine("[fswth-lock] done $Nonce") }
+    exit $Code
+}
+
 function Reject-Owner($reason) {
     [Console]::Error.WriteLine("[run-tests] refusing VM matrix $Action in '$Workdir': $reason")
-    exit 74
+    Exit-Lock 74
 }
 
 if ($Action -eq 'Acquire') {
@@ -129,7 +139,7 @@ try {
             }
             if (-not $expired) {
                 [Console]::Error.WriteLine("[run-tests] a matrix is already running in VM workdir '$Workdir' ($summary)")
-                exit 73
+                Exit-Lock 73
             }
             Remove-Item -LiteralPath $lockPath -Recurse -Force
         }
@@ -142,7 +152,7 @@ try {
         }
         Write-Owner $owner
         Write-Output "[run-tests] VM matrix lock acquired: $lockPath (run_id=$RunId, host=$OwnerHost, pid=$OwnerPid)"
-        exit 0
+        Exit-Lock 0
     }
 
     if (-not $exists -or $null -eq $stored) { Reject-Owner 'owner metadata is missing or corrupt' }
@@ -154,16 +164,16 @@ try {
     }
 
     switch ($Action) {
-        'Verify' { exit 0 }
+        'Verify' { Exit-Lock 0 }
         'Renew' {
             $stored.Value.renewed_utc = $now.ToString('o')
             Write-Owner $stored.Value
-            exit 0
+            Exit-Lock 0
         }
         'Release' {
             Remove-Item -LiteralPath $lockPath -Recurse -Force
             Write-Output "[run-tests] VM matrix lock released: $lockPath (run_id=$RunId)"
-            exit 0
+            Exit-Lock 0
         }
         'Invoke' {
             if ([string]::IsNullOrWhiteSpace($Command)) { throw 'Invoke requires -Command' }
@@ -173,7 +183,7 @@ try {
             $gate = $null
             $global:LASTEXITCODE = 0
             try {
-                & ([ScriptBlock]::Create($Command))
+                & ($ExecutionContext.InvokeCommand.NewScriptBlock($Command))
                 $commandExit = $LASTEXITCODE
             }
             finally {
@@ -190,8 +200,8 @@ try {
                 $current.Value.renewed_utc = [DateTimeOffset]::UtcNow.ToString('o')
                 Write-Owner $current.Value
             }
-            if ($commandExit -ne 0) { exit $commandExit }
-            exit 0
+            if ($commandExit -ne 0) { Exit-Lock $commandExit }
+            Exit-Lock 0
         }
     }
 }

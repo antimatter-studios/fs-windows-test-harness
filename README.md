@@ -138,11 +138,12 @@ the same commands.
 
 ```sh
 chore siblings # first: put ../rust-fs-core where the output budget is read from
-chore check    # lint + test + state-machine + remote-timeout + vm-decision + output-budget + agents-core + config + local-vm: everything off Windows
+chore check    # lint + test + state-machine + remote-timeout + vm-decision + vm-lock-loader + output-budget + agents-core + config + local-vm: everything off Windows
 chore lint     # bash -n, shellcheck, cargo fmt --check, cargo clippy
 chore test     # runner unit tests
 chore state-machine
 chore vm-decision    # the preflight, lock and ship run exactly when the runner will run a VM scenario
+chore vm-lock-loader # the lock helper goes to Windows as plain text; an unconfirmed lock call fails
 chore output-budget  # the wrapper resolves from core, and every task is budgeted
 chore agents-core    # AGENTS.md carries the shared agent-core block, unmodified
 chore config   # needs python3 3.11+ and `pip install 'jsonschema>=4.19'`

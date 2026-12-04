@@ -228,6 +228,12 @@ jobs:
       - name: a run gets the VM phases exactly when its scenarios use the VM
         run: bash scripts/task.sh vm-decision vm-decision 25 2000 -- bash tests/vm-decision.sh
 
+      # No lock call carries a script loader Windows Defender kills, and one
+      # that exits 0 without its nonce (a killed PowerShell) fails the run.
+      # Stand-in ssh, no VM.
+      - name: the lock helper is plain text, and an unconfirmed lock call fails
+        run: bash scripts/task.sh vm-lock-loader vm-lock-loader 20 1500 -- bash tests/vm-lock-loader.sh
+
       # That the wrapper resolves from rust-fs-core, that both refusals are
       # loud, and that every chore task runs under a budget. A script
       # self-test like the one above, so it lives in this job rather than
@@ -465,6 +471,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: /bin/bash tests/remote-timeout.sh
+      - run: /bin/bash tests/vm-lock-loader.sh
 
   ci-ok:
     # THE required check for branch protection / auto-merge. Fails if any
