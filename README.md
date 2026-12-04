@@ -79,13 +79,15 @@ CI uses GitHub's `windows-latest` runner directly and needs no VM.
 For a new consumer. Run every command from your project; `vm` runs the
 guest provider in the harness sibling.
 
+Set the harness ref to `latest` in your pipeline and in `chores.yml` so
+consumer runs pick up new releases automatically. A release advances
+`latest` when its version is at least as high as the release it points to.
+Use a specific `vX.Y.Z` tag to reproduce an older run.
+
 ```sh
 # 1. Check the harness out AS A SIBLING of your repo, not inside it.
-#    Consumers pin a release tag in chores.yml and let `chore siblings` do
-#    this, so every repo on the machine shares one copy rather than
-#    each carrying its own -- which is how they used to end up on
-#    different versions with nothing reporting it.
-git clone https://github.com/antimatter-studios/fs-windows-test-harness.git ../fs-windows-test-harness
+#    If your project already configures the harness, run `chore siblings`.
+git clone --branch latest https://github.com/antimatter-studios/fs-windows-test-harness.git ../fs-windows-test-harness
 vm() { python3 ../fs-windows-test-harness/scripts/local-vm.py "$@"; }
 
 # 2. Drop a fs-windows-test-harness.toml + test-matrix.json next to
@@ -138,7 +140,7 @@ the same commands.
 
 ```sh
 chore siblings # first: put ../rust-fs-core where the output budget is read from
-chore check    # lint + test + state-machine + remote-timeout + vm-decision + vm-lock-loader + output-budget + agents-core + config + local-vm: everything off Windows
+chore check    # everything off Windows
 chore lint     # bash -n, shellcheck, cargo fmt --check, cargo clippy
 chore test     # runner unit tests
 chore state-machine
@@ -147,6 +149,7 @@ chore vm-lock-loader # the lock helper goes to Windows as plain text; an unconfi
 chore output-budget  # the wrapper resolves from core, and every task is budgeted
 chore agents-core    # AGENTS.md carries the shared agent-core block, unmodified
 chore config   # needs python3 3.11+ and `pip install 'jsonschema>=4.19'`
+chore latest-tag # release tag updates against temporary Git remotes
 chore local-vm # QEMU control checks; no guest or image download required
 chore test -- --verbose   # any task: stream the whole run, not just the verdict
 

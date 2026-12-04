@@ -358,9 +358,12 @@ on a throwaway runner.
 
 ## Releasing
 
-Consumers pin a tag, so a fix reaches them only once it is released. A pull
-request adds a `## vX.Y.Z — <date>` section to `CHANGELOG.md`; once it is
-merged and `ci-ok` is green on `main`, the merge commit is tagged `vX.Y.Z`.
-There is no release workflow and no build artifact: the tag is the release.
+Consumers follow `latest` or pin a version tag to reproduce a run. A release
+gathers the fragments from `changelog.d/` into `CHANGELOG.md`. Once the
+release is merged and `ci-ok` is green on `main`, the merge commit is tagged
+`vX.Y.Z`. The tag is the release, and the Update latest tag workflow
+advances `latest` if the version is at least as high as its current version.
+Run the workflow manually to initialize `latest` from the highest existing
+release tag.
 Semver applies from `2.0.0`; an entry a consumer must act on (a renamed task,
 a config key, a new VM requirement) says so in its heading, as `v4.2.0`'s does.

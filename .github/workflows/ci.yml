@@ -258,6 +258,9 @@ jobs:
       - name: draft self-test (a draft takes no runner; ready for review starts the pipeline)
         run: bash scripts/task.sh ci-draft-switch ci-draft-switch 20 1000 -- bash tests/ci-draft-switch.sh
 
+      - name: latest tag self-test (plain releases advance in version order)
+        run: bash scripts/task.sh latest-tag latest-tag 25 2000 -- python3 -B tests/latest-tag.py -v
+
       - name: local QEMU lifecycle checks (no guest needed)
         run: bash scripts/task.sh local-vm local-vm 200 22600 -- python3 -B tests/local-vm.py
 

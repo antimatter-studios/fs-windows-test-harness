@@ -15,19 +15,20 @@ first time; you can skim it on subsequent project setups.
   buildable via `cargo build --release` on the VM (the harness can do
   the sync + build for you, but does not require it).
 
-## 1. Pin the harness as a sibling
+## 1. Set up the harness as a sibling
 
-Add a release tag to your project's `chores.yml`:
+Use `latest` in your pipeline and add it to your project's `chores.yml`:
 
 ```yaml
 vars:
-  HARNESS_REF: vX.Y.Z
+  HARNESS_REF: latest
 ```
 
 Add `fs-windows-test-harness` to that file's `siblings` task, with the URL
 `https://github.com/antimatter-studios/fs-windows-test-harness.git`, ref
 `{{.HARNESS_REF}}`, and checkout path `../fs-windows-test-harness`. The task
-should refuse to move a dirty checkout. The
+should refresh the movable tag and refuse to move a dirty checkout. Use a
+specific `vX.Y.Z` ref to reproduce an older run. The
 [`rust-fs-ntfs` sibling task](https://github.com/antimatter-studios/rust-fs-ntfs/blob/main/chores.yml)
 shows a complete implementation. Run `chore siblings` from your project
 before using the harness. Its scripts and schemas now live in the sibling
