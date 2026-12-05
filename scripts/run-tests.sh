@@ -652,7 +652,7 @@ PYEOF
     # Keep its stderr off the caller's pipe so tee can observe EOF.
     ) > "${VM_LOCK_HEARTBEAT_LOG}" 2>&1 &
     VM_LOCK_HEARTBEAT_PID=$!
-    vm_lock_remote Verify
+    vm_lock_remote PrepareUpload
     # The runner's VM commands invoke this token-scoped copy under the
     # Windows operation gate. Its path disappears on release/recovery.
     # shellcheck disable=SC2086

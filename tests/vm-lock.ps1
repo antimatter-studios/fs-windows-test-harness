@@ -78,6 +78,11 @@ try {
     Assert-True ($wrongRenew.ExitCode -eq 74) 'non-owner cannot renew'
     $verify = Invoke-Lock Verify 'run-a' 'token-a'
     Assert-True ($verify.ExitCode -eq 0) 'live owner can pass a mutation fence'
+    $uploadDir = Join-Path $workdir '.fswth-matrix.lock/token-a'
+    Remove-Item -LiteralPath $uploadDir -Force
+    Assert-True ((Invoke-Lock PrepareUpload 'run-b' 'token-b').ExitCode -eq 74) 'non-owner cannot prepare an upload'
+    Assert-True ((Invoke-Lock PrepareUpload 'run-a' 'token-a').ExitCode -eq 0) 'owner prepares its upload'
+    Assert-True (Test-Path -LiteralPath $uploadDir -PathType Container) 'preparation recreates the missing directory'
     $marker = Join-Path $workdir 'mutation.txt'
     $invoke = Invoke-Lock Invoke 'run-a' 'token-a' "Set-Content -LiteralPath '$marker' -Value owned"
     Assert-True ($invoke.ExitCode -eq 0) 'live owner can mutate under the gate'
@@ -140,6 +145,8 @@ try {
     Assert-True ((Get-Content -LiteralPath $marker -Raw).Trim() -eq 'owned') 'stale command made no mutation'
     Assert-True ((Invoke-Lock Renew 'stale' 'stale-token').ExitCode -eq 74) 'stale owner cannot renew'
     Assert-True ((Invoke-Lock Release 'stale' 'stale-token').ExitCode -eq 74) 'stale owner cannot release replacement'
+    Assert-True ((Invoke-Lock PrepareUpload 'stale' 'stale-token').ExitCode -eq 74) 'stale owner cannot prepare an upload'
+    Assert-True (Test-Path -LiteralPath (Join-Path $workdir '.fswth-matrix.lock/new-token') -PathType Container) 'stale calls preserve the replacement directory'
     Assert-True ((Invoke-Lock Verify 'replacement' 'new-token').ExitCode -eq 0) 'replacement still owns lock'
     Assert-True ((Invoke-Lock Release 'replacement' 'new-token').ExitCode -eq 0) 'replacement releases'
 
