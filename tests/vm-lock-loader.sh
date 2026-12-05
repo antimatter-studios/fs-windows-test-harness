@@ -75,6 +75,8 @@ if "-n" not in argv:
     sys.stdin.buffer.read()
 if action == os.environ.get("STAND_IN_SILENT", ""):
     sys.exit(0)                              # killed: no output, exit 0
+if action == "PrepareUpload":
+    open(log + ".upload-dir", "w").close()
 if action == "Acquire":
     print("[run-tests] VM matrix lock acquired: stand-in\r")
 if action == os.environ.get("STAND_IN_STALE", ""):
@@ -87,6 +89,11 @@ PY
 cat > "${BIN}/scp" <<'SH'
 #!/usr/bin/env bash
 echo "scp $*" >> "${STAND_IN_LOG}.scp"
+if [[ "${STAND_IN_MISSING_DIR:-}" == 1 && "$*" == *'/matrix-run-lock.ps1' \
+    && ! -e "${STAND_IN_LOG}.upload-dir" ]]; then
+    echo 'scp: dest open: No such file or directory' >&2
+    exit 1
+fi
 exit 0
 SH
 
@@ -177,8 +184,16 @@ else
     ok "the confirmation lines are not printed"
 fi
 
+# Acquire confirms ownership, but the per-run upload directory is missing.
+run_case missing-dir STAND_IN_MISSING_DIR=1
+if [[ "${RC}" -eq 0 && -e "${DIR}/ssh.log.scp" && -e "${DIR}/ssh.log.runner" ]]; then
+    ok "the current owner prepares a missing directory before uploading the helper"
+else
+    bad "the current owner prepares a missing directory before uploading the helper (rc=${RC}: $(tr '\n' '|' <<< "${OUT}"))"
+fi
+
 # ── PowerShell killed: ssh exits 0 with no output ───────────────
-for action in Acquire Verify Release; do
+for action in Acquire PrepareUpload Verify Release; do
     run_case "silent-${action}" STAND_IN_SILENT="${action}"
     if [[ "${RC}" -ne 0 ]] && grep -q "VM lock ${action}" <<< "${OUT}" \
         && grep -qi 'antivirus' <<< "${OUT}"; then
@@ -186,11 +201,11 @@ for action in Acquire Verify Release; do
     else
         bad "VM lock ${action} that exits 0 unconfirmed fails the run, naming an antivirus kill (rc=${RC}: $(tr '\n' '|' <<< "${OUT}"))"
     fi
-    if [[ "${action}" == Acquire ]]; then
+    if [[ "${action}" == Acquire || "${action}" == PrepareUpload ]]; then
         if [[ ! -e "${DIR}/ssh.log.scp" && ! -e "${DIR}/ssh.log.runner" ]]; then
-            ok "after an unconfirmed Acquire nothing is uploaded and the runner never starts"
+            ok "after an unconfirmed ${action} nothing is uploaded and the runner never starts"
         else
-            bad "after an unconfirmed Acquire nothing is uploaded and the runner never starts"
+            bad "after an unconfirmed ${action} nothing is uploaded and the runner never starts"
         fi
     fi
 done

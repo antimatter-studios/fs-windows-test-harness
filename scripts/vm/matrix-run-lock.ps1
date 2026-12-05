@@ -5,7 +5,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('Acquire', 'Renew', 'Verify', 'Invoke', 'Release')]
+    [ValidateSet('Acquire', 'Renew', 'PrepareUpload', 'Verify', 'Invoke', 'Release')]
     [string]$Action,
     [Parameter(Mandatory = $true)] [string]$Workdir,
     [Parameter(Mandatory = $true)] [string]$RunId,
@@ -141,6 +141,8 @@ try {
                 [Console]::Error.WriteLine("[run-tests] a matrix is already running in VM workdir '$Workdir' ($summary)")
                 Exit-Lock 73
             }
+            # Both gates stay held from the expiry check through replacement,
+            # so another owner cannot publish its directory during cleanup.
             Remove-Item -LiteralPath $lockPath -Recurse -Force
         }
         New-Item -ItemType Directory -Path $lockPath | Out-Null
@@ -165,8 +167,15 @@ try {
 
     switch ($Action) {
         'Verify' { Exit-Lock 0 }
-        'Renew' {
-            $stored.Value.renewed_utc = $now.ToString('o')
+        { $_ -in @('Renew', 'PrepareUpload') } {
+            if ($Action -eq 'PrepareUpload') {
+                $uploadDir = Join-Path $lockPath $OwnerToken
+                [IO.Directory]::CreateDirectory($uploadDir) | Out-Null
+                if (-not (Test-Path -LiteralPath $uploadDir -PathType Container)) {
+                    Reject-Owner "upload directory is missing: $uploadDir"
+                }
+            }
+            $stored.Value.renewed_utc = [DateTimeOffset]::UtcNow.ToString('o')
             Write-Owner $stored.Value
             Exit-Lock 0
         }
