@@ -8,6 +8,20 @@ pull request; a release gathers them into a section here.
 
 ## [Unreleased]
 
+## v4.8.0 — 2026-12-05
+
+### Added
+
+- **Consumer pipelines can use the `latest` tag.** Publishing a release
+  advances `latest` when its version is at least as high as the release it
+  already points to. Consumers can use a version tag to reproduce an older run.
+
+### Fixed
+
+- Release automation can advance `latest` after workflow files change when the release carries the workflows already on `main`.
+
+- A run recreates and checks its guest upload directory under its VM lease before copying the lock helper.
+
 ## v4.7.0 — 2026-12-04
 
 ### Added
