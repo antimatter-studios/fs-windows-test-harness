@@ -581,6 +581,38 @@ PYEOF
             "powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}"
     }
 
+    # vm_lock_scp LABEL SRC DEST_PATH -- scp SRC into the owner's staging
+    # directory. When the upload fails, say what the guest holds at that path
+    # (the workdir, the lock directory, the owner's directory), so a bare
+    # "scp: dest open ...: No such file or directory" names the guest's state.
+    vm_lock_scp() {
+        local src="$1" dest_path="$2" rc=0 probe encoded
+        # shellcheck disable=SC2086
+        harness_bounded "${REMOTE_TIMEOUT}" "scp ${src} -> ${VM_HOST}:${dest_path}" \
+            scp ${SSH_OPTS:-} "${src}" "${VM_HOST}:${dest_path}" || rc=$?
+        if [[ "${rc}" -ne 0 ]]; then
+            echo "[run-tests] upload to ${VM_HOST}:${dest_path} failed (rc=${rc}); probing the guest's lock state" >&2
+            probe="$(python3 - "${VM_WORKDIR}" "${dest_path}" <<'PYEOF'
+import base64, sys
+workdir, dest = sys.argv[1:3]
+q = lambda v: v.replace("'", "''")
+parent = dest.rsplit("/", 1)[0]
+lock = parent.rsplit("/", 1)[0]
+script = f"""foreach ($p in @('{q(workdir)}', '{q(lock)}', '{q(parent)}')) {{
+    Write-Output ("[run-tests] guest path {{0}}: {{1}}" -f $p, $(if (Test-Path -LiteralPath $p -PathType Container) {{ 'exists' }} else {{ 'MISSING' }}))
+}}"""
+print(base64.b64encode(script.encode("utf-16le")).decode("ascii"))
+PYEOF
+)"
+            encoded="${probe}"
+            # shellcheck disable=SC2086
+            harness_bounded "${REMOTE_TIMEOUT}" "guest lock-state probe (ssh ${VM_HOST})" \
+                ssh -n ${SSH_OPTS:-} "${VM_HOST}" \
+                "powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}" >&2 || true
+            return "${rc}"
+        fi
+    }
+
     vm_lock_ship_file() {
         local src="$1" dest="$2" staged staged_dir dest_dir
         staged="${VM_WORKDIR%/}/.fswth-matrix.lock/${VM_LOCK_OWNER_TOKEN}/$(basename "${dest}")"
@@ -599,9 +631,7 @@ PYEOF
         vm_lock_invoke "New-Item -ItemType Directory -Path '${staged_dir//\'/\'\'}' -Force | Out-Null"
         # The upload only touches an owner-scoped staging path. If this
         # owner expires during scp, the guarded move below rejects it.
-        # shellcheck disable=SC2086
-        harness_bounded "${REMOTE_TIMEOUT}" "scp ${src} -> ${VM_HOST}:${staged}" \
-            scp ${SSH_OPTS:-} "${src}" "${VM_HOST}:${staged}"
+        vm_lock_scp "${src}" "${staged}"
         vm_lock_invoke "New-Item -ItemType Directory -Path '${dest_dir//\'/\'\'}' -Force | Out-Null; Move-Item -LiteralPath '${staged//\'/\'\'}' -Destination '${dest//\'/\'\'}' -Force"
     }
 
@@ -666,10 +696,7 @@ PYEOF
     vm_lock_remote PrepareUpload
     # The runner's VM commands invoke this token-scoped copy under the
     # Windows operation gate. Its path disappears on release/recovery.
-    # shellcheck disable=SC2086
-    harness_bounded "${REMOTE_TIMEOUT}" "scp matrix-run-lock.ps1 -> ${VM_HOST}:${VM_LOCK_HELPER_PATH}" \
-        scp ${SSH_OPTS:-} "${harness_root}/scripts/vm/matrix-run-lock.ps1" \
-        "${VM_HOST}:${VM_LOCK_HELPER_PATH}"
+    vm_lock_scp "${harness_root}/scripts/vm/matrix-run-lock.ps1" "${VM_LOCK_HELPER_PATH}"
     vm_lock_remote Verify
 
     # ── --reinstall: scp setup-windows-vm.ps1 + ssh-invoke ──────
