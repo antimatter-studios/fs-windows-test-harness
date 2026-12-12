@@ -147,6 +147,15 @@ try {
         }
         New-Item -ItemType Directory -Path $lockPath | Out-Null
         New-Item -ItemType Directory -Path (Join-Path $lockPath $OwnerToken) | Out-Null
+        # Say that the staging directory exists when Acquire returns, so a later
+        # "upload directory is missing" tells a directory removed after Acquire
+        # from an Acquire that never ran.
+        $stagingDir = Join-Path $lockPath $OwnerToken
+        if (-not (Test-Path -LiteralPath $stagingDir -PathType Container)) {
+            [Console]::Error.WriteLine("[run-tests] VM matrix lock staging directory was not created: $stagingDir")
+            Exit-Lock 74
+        }
+        Write-Output "[run-tests] VM matrix lock staging directory exists: $stagingDir"
         $owner = [ordered]@{
             run_id = $RunId; host = $OwnerHost; pid = $OwnerPid; token = $OwnerToken
             acquired_utc = $now.ToString('o'); renewed_utc = $now.ToString('o')
