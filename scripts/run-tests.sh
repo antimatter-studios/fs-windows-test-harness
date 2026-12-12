@@ -582,10 +582,21 @@ PYEOF
     }
 
     vm_lock_ship_file() {
-        local src="$1" dest="$2" staged dest_dir
+        local src="$1" dest="$2" staged staged_dir dest_dir
         staged="${VM_WORKDIR%/}/.fswth-matrix.lock/${VM_LOCK_OWNER_TOKEN}/$(basename "${dest}")"
+        staged_dir="$(dirname "${staged}")"
         dest_dir="$(dirname "${dest}")"
         vm_lock_remote Verify
+        # THE OWNER'S STAGING DIRECTORY IS MADE HERE, under the lease, and not
+        # only by Acquire. A reclaim that removed it made the upload below print
+        # "scp: dest open .../.fswth-matrix.lock/<token>/matrix-run-lock.ps1:
+        # No such file or directory" (rust-fs-ntfs run 48971468390, job
+        # validate rust-ntfs format, twice on homelab-windows-x64-runner-xlrbl),
+        # which names a path and not the lock it lost. This call is refused with
+        # "ownership changed" when the owner is gone, so a directory made here
+        # cannot widen the lease: the guarded move stays the only thing that
+        # puts a file where a command may run it.
+        vm_lock_invoke "New-Item -ItemType Directory -Path '${staged_dir//\'/\'\'}' -Force | Out-Null"
         # The upload only touches an owner-scoped staging path. If this
         # owner expires during scp, the guarded move below rejects it.
         # shellcheck disable=SC2086
