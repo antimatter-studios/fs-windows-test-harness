@@ -8,6 +8,26 @@ pull request; a release gathers them into a section here.
 
 ## [Unreleased]
 
+## v4.8.1 — 2026-12-12
+
+### Fixed
+
+- The matrix lock's `Acquire` now confirms that the owner's staging directory
+  exists when it returns, and says so in the log. A later "upload directory is
+  missing" therefore means the directory was removed after `Acquire`, and not
+  that `Acquire` never ran (`rust-fs-ntfs` run 48971468390, where the helper
+  upload failed with a bare `scp: dest open ... No such file or directory`).
+
+- The matrix lock's file upload makes the owner's staging directory under the
+  lease before it copies anything into it. `scp` into
+  `.fswth-matrix.lock/<token>/` failed with "No such file or directory" when
+  that directory was gone although the lock was still this run's — and the
+  message named a path rather than the lock it had lost (`rust-fs-ntfs` run
+  48971468390, twice on one Windows runner). The call that makes the
+  directory is the lock's own `Invoke`, so an owner that has been reclaimed is
+  refused with "ownership changed" instead, and the guarded move is still the
+  only thing that puts a file where a command may run it.
+
 ## v4.8.0 — 2026-12-05
 
 ### Added
