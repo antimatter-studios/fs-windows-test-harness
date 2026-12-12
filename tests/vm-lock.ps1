@@ -52,6 +52,15 @@ try {
     $first = Invoke-Lock Acquire 'run-a' 'token-a'
     Assert-True ($first.ExitCode -eq 0) 'the first owner acquires the lock'
 
+    # Acquire makes the owner's staging directory and says so (issue #108):
+    # a later "dest open ... No such file or directory" at the helper upload
+    # then means the directory was removed after Acquire, not that Acquire
+    # returned 0 without running.
+    $stagingDir = Join-Path $workdir '.fswth-matrix.lock/token-a'
+    Assert-True (Test-Path -LiteralPath $stagingDir -PathType Container) 'Acquire creates the owner staging directory'
+    Assert-True ($first.Output -match 'VM matrix lock staging directory exists: ') 'Acquire says the staging directory exists'
+    Assert-True ($first.Output.IndexOf('staging directory exists') -lt $first.Output.IndexOf('VM matrix lock acquired')) 'the staging line comes before the acquired line'
+
     $ownerPath = Join-Path $workdir '.fswth-matrix.lock/owner.json'
     Assert-True (Test-Path -LiteralPath $ownerPath -PathType Leaf) 'owner metadata is written'
     $owner = Get-Content -LiteralPath $ownerPath -Raw | ConvertFrom-Json
