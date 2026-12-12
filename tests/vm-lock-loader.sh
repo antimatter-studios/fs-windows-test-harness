@@ -94,6 +94,10 @@ if [[ "${STAND_IN_MISSING_DIR:-}" == 1 && "$*" == *'/matrix-run-lock.ps1' \
     echo 'scp: dest open: No such file or directory' >&2
     exit 1
 fi
+if [[ "${STAND_IN_SCP_FAIL:-}" == 1 && "$*" == *'/matrix-run-lock.ps1' ]]; then
+    echo 'scp: dest open: No such file or directory' >&2
+    exit 1
+fi
 exit 0
 SH
 
@@ -190,6 +194,35 @@ if [[ "${RC}" -eq 0 && -e "${DIR}/ssh.log.scp" && -e "${DIR}/ssh.log.runner" ]];
     ok "the current owner prepares a missing directory before uploading the helper"
 else
     bad "the current owner prepares a missing directory before uploading the helper (rc=${RC}: $(tr '\n' '|' <<< "${OUT}"))"
+fi
+
+# An upload that fails after Acquire confirmed (issue #108: a bare
+# "scp: dest open ...: No such file or directory") fails the run and says what
+# the guest holds: the probe asks about the workdir, the lock directory and the
+# owner's staging directory, so a removed directory is told from a no-op Acquire.
+run_case scp-fails STAND_IN_SCP_FAIL=1
+if [[ "${RC}" -ne 0 && ! -e "${DIR}/ssh.log.runner" ]]; then
+    ok "an upload that still fails fails the run before the runner starts (rc=${RC})"
+else
+    bad "an upload that still fails fails the run before the runner starts (rc=${RC}: $(tr '\n' '|' <<< "${OUT}"))"
+fi
+if grep -q 'upload to .*matrix-run-lock.ps1 failed' <<< "${OUT}" \
+    && grep -q "probing the guest's lock state" <<< "${OUT}"; then
+    ok "a failed upload says it is probing the guest's lock state"
+else
+    bad "a failed upload says it is probing the guest's lock state ($(tr '\n' '|' <<< "${OUT}"))"
+fi
+probe=""
+for f in "${DIR}"/ssh.log.*.ps1; do
+    [[ -e "${f}" ]] || continue
+    if grep -qF 'guest path' "${f}"; then probe="${f}"; fi
+done
+if [[ -n "${probe}" ]] && grep -qF '.fswth-matrix.lock' "${probe}" \
+    && grep -qF 'fswth-vm-lock-loader' "${probe}" \
+    && grep -Eq '\.fswth-matrix\.lock/[0-9a-f-]{36}' "${probe}"; then
+    ok "the probe sent to the guest names the workdir, the lock directory and the owner's directory"
+else
+    bad "the probe sent to the guest names the workdir, the lock directory and the owner's directory (${probe:-no probe sent})"
 fi
 
 # ── PowerShell killed: ssh exits 0 with no output ───────────────
