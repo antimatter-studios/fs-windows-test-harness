@@ -66,7 +66,10 @@ vars:
   # guide of the repository it is run for; below v0.2.11 the wrapper does not
   # exist at all.
   FS_CORE_URL: https://github.com/antimatter-studios/rust-fs-core.git
-  FS_CORE_REF: v0.3.12
+  # `latest` is the moving tag rust-fs-core keeps at its newest release, not a
+  # number: a number goes stale the moment a release lands. Owner, 2026-12-13:
+  # never write a version where `latest` moves; write `latest`.
+  FS_CORE_REF: latest
 
 tasks:
   siblings:
