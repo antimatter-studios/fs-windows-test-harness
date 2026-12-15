@@ -1,0 +1,108 @@
+Prepared instance /home/chris/tmp/77-live-state3; read-only base /home/chris/.local/share/fs-windows-test-harness/x64; next: up
+VM started; SSH 127.0.0.1:22390; it stays running until down
+Windows setup completed and SSH is ready
+VM shut down cleanly; this boot's changes are discarded
+{
+ "memory_mib": 4096,
+ "cpus": 4,
+ "filter": "repeat-mount",
+ "alone": {
+  "runs": [
+   {
+    "consumer": "77-live-a",
+    "exit": 0,
+    "seconds_from_start": 312.2,
+    "scenario_window": [
+     "2026-12-15T09:48:10",
+     "2026-12-15T09:52:27"
+    ],
+    "scenarios": [
+     {
+      "name": "mac-format-mac-write-win-repeat-mount-3-win-chkdsk",
+      "status": "passed",
+      "seconds": 234.9,
+      "error": ""
+     },
+     {
+      "name": "mac-format-win-repeat-mount-10-win-chkdsk",
+      "status": "passed",
+      "seconds": 256.7,
+      "error": ""
+     },
+     {
+      "name": "mac-format-win-repeat-mount-5-win-chkdsk",
+      "status": "passed",
+      "seconds": 234.0,
+      "error": ""
+     }
+    ]
+   }
+  ],
+  "wall_seconds": 312.2
+ },
+ "pair": {
+  "runs": [
+   {
+    "consumer": "77-live-a",
+    "exit": 74,
+    "seconds_from_start": 536.9,
+    "scenario_window": [
+     "2026-12-15T09:53:50",
+     "2026-12-15T10:01:21"
+    ],
+    "scenarios": [
+     {
+      "name": "mac-format-mac-write-win-repeat-mount-3-win-chkdsk",
+      "status": "passed",
+      "seconds": 147.8,
+      "error": ""
+     },
+     {
+      "name": "mac-format-win-repeat-mount-10-win-chkdsk",
+      "status": "passed",
+      "seconds": 451.0,
+      "error": ""
+     },
+     {
+      "name": "mac-format-win-repeat-mount-5-win-chkdsk",
+      "status": "passed",
+      "seconds": 179.7,
+      "error": ""
+     }
+    ]
+   },
+   {
+    "consumer": "77-live-b",
+    "exit": 0,
+    "seconds_from_start": 536.9,
+    "scenario_window": [
+     "2026-12-15T09:53:50",
+     "2026-12-15T09:57:10"
+    ],
+    "scenarios": [
+     {
+      "name": "mac-format-mac-write-win-repeat-mount-3-win-chkdsk",
+      "status": "passed",
+      "seconds": 177.5,
+      "error": ""
+     },
+     {
+      "name": "mac-format-win-repeat-mount-10-win-chkdsk",
+      "status": "passed",
+      "seconds": 199.8,
+      "error": ""
+     },
+     {
+      "name": "mac-format-win-repeat-mount-5-win-chkdsk",
+      "status": "passed",
+      "seconds": 183.8,
+      "error": ""
+     }
+    ]
+   }
+  ],
+  "wall_seconds": 536.9,
+  "overlap_seconds": 200.0
+ },
+ "attached_disk_images_after": "0"
+}

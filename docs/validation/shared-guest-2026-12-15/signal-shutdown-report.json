@@ -1,0 +1,113 @@
+{
+  "state": "/home/chris/tmp/77-live-state3",
+  "started_utc": "2026-12-15T10:33:42Z",
+  "signal_one": {
+    "signal": "SIGTERM",
+    "signal_utc": "2026-12-15T10:35:42Z",
+    "finished_utc": "2026-12-15T10:40:46Z",
+    "a": {
+      "consumer": "/mnt/storage/projects/worktrees/rust-fs-ntfs/77-live-a",
+      "pid": 4078188,
+      "exit": -15,
+      "log": "docs/validation/shared-guest-2026-12-15/signal-77-live-a.log",
+      "passed_summary_present": false
+    },
+    "b": {
+      "consumer": "/mnt/storage/projects/worktrees/rust-fs-ntfs/77-live-b",
+      "pid": 4078192,
+      "exit": 0,
+      "log": "docs/validation/shared-guest-2026-12-15/signal-77-live-b.log",
+      "passed_summary_present": true,
+      "scenarios": [
+        {
+          "name": "mac-format-mac-write-win-repeat-mount-3-win-chkdsk",
+          "status": "passed",
+          "seconds": 294.0
+        },
+        {
+          "name": "mac-format-win-repeat-mount-10-win-chkdsk",
+          "status": "passed",
+          "seconds": 309.4
+        },
+        {
+          "name": "mac-format-win-repeat-mount-5-win-chkdsk",
+          "status": "passed",
+          "seconds": 297.8
+        }
+      ],
+      "test_result": "3 passed; 0 failed"
+    },
+    "guest_alive_after_signal": true,
+    "guest_status_after_signal": {
+      "rc": 0,
+      "stdout": "{\n  \"state\": \"/home/chris/tmp/77-live-state3\",\n  \"qemu\": {\n    \"status\": \"running\",\n    \"running\": true\n  },\n  \"share\": null\n}",
+      "stderr": ""
+    },
+    "guest_alive_after_other_finished": true,
+    "guest_status_after_other_finished": {
+      "rc": 0,
+      "stdout": "{\n  \"state\": \"/home/chris/tmp/77-live-state3\",\n  \"qemu\": {\n    \"status\": \"running\",\n    \"running\": true\n  },\n  \"share\": null\n}",
+      "stderr": ""
+    }
+  },
+  "shutdown": {
+    "registration_live": {
+      "runs": [
+        {
+          "id": "86fa1ee96d51e466260f4410a2e7958c",
+          "pid": 105126
+        }
+      ],
+      "shutdown_requested": false
+    },
+    "request_while_live": {
+      "rc": 0,
+      "stdout": "Shutdown deferred until registered runs finish",
+      "stderr": "",
+      "guest_alive": true,
+      "guest_status": {
+        "rc": 0,
+        "stdout": "{\n  \"state\": \"/home/chris/tmp/77-live-state3\",\n  \"qemu\": {\n    \"status\": \"running\",\n    \"running\": true\n  },\n  \"share\": null\n}",
+        "stderr": ""
+      },
+      "registry": {
+        "runs": [
+          {
+            "id": "86fa1ee96d51e466260f4410a2e7958c",
+            "pid": 105126
+          }
+        ],
+        "shutdown_requested": true
+      }
+    },
+    "dead_owner": {
+      "pid": 105126,
+      "killed_signal": "SIGKILL",
+      "registry_before_down": {
+        "runs": [
+          {
+            "id": "86fa1ee96d51e466260f4410a2e7958c",
+            "pid": 105126
+          }
+        ],
+        "shutdown_requested": true
+      }
+    },
+    "request_after_stale_dropped": {
+      "rc": 0,
+      "stdout": "VM shut down cleanly; this boot's changes are discarded",
+      "stderr": "",
+      "guest_alive": false,
+      "guest_status": {
+        "rc": 0,
+        "stdout": "{\n  \"state\": \"/home/chris/tmp/77-live-state3\",\n  \"qemu\": null,\n  \"share\": null\n}",
+        "stderr": ""
+      },
+      "registry": {
+        "runs": [],
+        "shutdown_requested": false
+      }
+    }
+  },
+  "finished_utc": "2026-12-15T10:41:15Z"
+}

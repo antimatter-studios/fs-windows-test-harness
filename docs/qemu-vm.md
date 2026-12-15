@@ -511,7 +511,10 @@ python3 -B tests/shared-base-image.py \
 ```
 
 The [2026-11-03 measurements](validation/shared-base-2026-11-03/README.md)
-record both the simultaneous guests and the same-guest results.
+record both the simultaneous guests and the same-guest results. The
+[2026-12-15 shared-guest validation](validation/shared-guest-2026-12-15/README.md)
+records two real consumers overlapping in one running guest, a signal to one
+consumer, and both outcomes of a shutdown request.
 
 ## Acceptance
 

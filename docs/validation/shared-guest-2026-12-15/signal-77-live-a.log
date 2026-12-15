@@ -1,0 +1,53 @@
+[harness] fs-windows-test-harness v4.8.2-1-g48103f4-dirty (test/77-shared-guest-live @ 48103f4)
+[run-tests] preflight: SSH fswth-local
+[run-tests] VM lock: acquiring C:/fswth/77-live-a (each VM command bounded: 300s, each step: 900s)
+[run-tests] VM matrix lock staging directory exists: C:\fswth\77-live-a\.fswth-matrix.lock\db79b14a-917a-4cee-a9fd-43d4dfda2537
+[run-tests] VM matrix lock acquired: C:\fswth\77-live-a\.fswth-matrix.lock (run_id=1797330850815493477, host=homelab, pid=4078188)
+[ship] harness scripts/vm/ -> C:/fswth/77-live-a/harness/scripts/vm
+[ship] consumer scripts/fs-windows-test-harness/
+[ship] consumer binary target/test-opt/rust-ntfs
+[run]  cargo run --bin run-matrix locally
+[run]  HARNESS_IMAGE_DIR=/home/chris/tmp/77-images-a
+[run]  test_threads=4 (from max_parallel=4)
+
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on shared package cache
+    Finished `release` profile [optimized] target(s) in 20.40s
+     Running `/mnt/storage/projects/worktrees/fs-windows-test-harness/77-shared-guest/runner/target/release/run-matrix --test-threads=4 repeat-mount`
+runner: max_parallel=4
+runner: reaped orphaned image dir /home/chris/tmp/77-images-a/1797330503716 (owner pid 3793175)
+================================================================
+rust-fs-ntfs — test matrix  |  2026-12-15 10:35:33 UTC  |  3 scenarios  |  parallel 4
+================================================================
+
+running 3 tests
+
+[10:35:33][+00:00:00] >>> mac-format-mac-write-win-repeat-mount-3-win-chkdsk
+
+[10:35:33][+00:00:00] >>> mac-format-win-repeat-mount-10-win-chkdsk
+
+[10:35:33][+00:00:00] >>> mac-format-win-repeat-mount-5-win-chkdsk
+[10:35:33][+00:00:00]   00 init-image           start (mac-format-win-repeat-mount-10-win-chkdsk)
+[10:35:33][+00:00:00]   00 init-image           start (mac-format-win-repeat-mount-5-win-chkdsk)
+[10:35:33][+00:00:00]   00 init-image           start (mac-format-mac-write-win-repeat-mount-3-win-chkdsk)
+[10:35:36][+00:00:02]   00 init-image           ok    00:00:02
+[10:35:36][+00:00:02]   01 mac-format           start (mac-format-win-repeat-mount-10-win-chkdsk)
+[10:35:36][+00:00:02]   00 init-image           ok    00:00:02
+[10:35:36][+00:00:02]   01 mac-format           start (mac-format-mac-write-win-repeat-mount-3-win-chkdsk)
+[10:35:36][+00:00:02]   00 init-image           ok    00:00:02
+[10:35:36][+00:00:02]   01 mac-format           start (mac-format-win-repeat-mount-5-win-chkdsk)
+[10:35:40][+00:00:06]   01 mac-format           ok    00:00:04
+[10:35:40][+00:00:06]   02 mac-touch            start (mac-format-mac-write-win-repeat-mount-3-win-chkdsk)
+[10:35:40][+00:00:06]   01 mac-format           ok    00:00:04
+[10:35:40][+00:00:06]   02 ship-to-vm           start (mac-format-win-repeat-mount-5-win-chkdsk)
+[10:35:40][+00:00:06]   01 mac-format           ok    00:00:04
+[10:35:40][+00:00:06]   02 ship-to-vm           start (mac-format-win-repeat-mount-10-win-chkdsk)
+[10:35:40][+00:00:07]   02 mac-touch            ok    00:00:00
+[10:35:40][+00:00:07]   03 mac-write            start (mac-format-mac-write-win-repeat-mount-3-win-chkdsk)
+[10:35:41][+00:00:07]   03 mac-write            ok    00:00:00
+[10:35:41][+00:00:07]   04 ship-to-vm           start (mac-format-mac-write-win-repeat-mount-3-win-chkdsk)
+[run-tests] the run stopped before it reached its end
+Terminated
+[run-tests] VM matrix lock released: C:\fswth\77-live-a\.fswth-matrix.lock (run_id=1797330850815493477)
