@@ -1,0 +1,104 @@
+{
+  "memory_mib": 4096,
+  "cpus": 4,
+  "filter": "repeat-mount",
+  "alone": {
+    "runs": [
+      {
+        "consumer": "77-live-a",
+        "exit": 0,
+        "seconds_from_start": 385.1,
+        "scenario_window": [
+          "2026-12-15T10:21:50",
+          "2026-12-15T10:27:12"
+        ],
+        "scenarios": [
+          {
+            "name": "mac-format-mac-write-win-repeat-mount-3-win-chkdsk",
+            "status": "passed",
+            "seconds": 267.5,
+            "error": ""
+          },
+          {
+            "name": "mac-format-win-repeat-mount-10-win-chkdsk",
+            "status": "passed",
+            "seconds": 321.5,
+            "error": ""
+          },
+          {
+            "name": "mac-format-win-repeat-mount-5-win-chkdsk",
+            "status": "passed",
+            "seconds": 267.6,
+            "error": ""
+          }
+        ]
+      }
+    ],
+    "wall_seconds": 385.1
+  },
+  "pair": {
+    "runs": [
+      {
+        "consumer": "77-live-a",
+        "exit": 0,
+        "seconds_from_start": 331.2,
+        "scenario_window": [
+          "2026-12-15T10:28:23",
+          "2026-12-15T10:32:42"
+        ],
+        "scenarios": [
+          {
+            "name": "mac-format-mac-write-win-repeat-mount-3-win-chkdsk",
+            "status": "passed",
+            "seconds": 226.0,
+            "error": ""
+          },
+          {
+            "name": "mac-format-win-repeat-mount-10-win-chkdsk",
+            "status": "passed",
+            "seconds": 259.0,
+            "error": ""
+          },
+          {
+            "name": "mac-format-win-repeat-mount-5-win-chkdsk",
+            "status": "passed",
+            "seconds": 254.7,
+            "error": ""
+          }
+        ]
+      },
+      {
+        "consumer": "77-live-b",
+        "exit": 0,
+        "seconds_from_start": 331.8,
+        "scenario_window": [
+          "2026-12-15T10:28:24",
+          "2026-12-15T10:32:44"
+        ],
+        "scenarios": [
+          {
+            "name": "mac-format-mac-write-win-repeat-mount-3-win-chkdsk",
+            "status": "passed",
+            "seconds": 234.8,
+            "error": ""
+          },
+          {
+            "name": "mac-format-win-repeat-mount-10-win-chkdsk",
+            "status": "passed",
+            "seconds": 259.4,
+            "error": ""
+          },
+          {
+            "name": "mac-format-win-repeat-mount-5-win-chkdsk",
+            "status": "passed",
+            "seconds": 244.5,
+            "error": ""
+          }
+        ]
+      }
+    ],
+    "wall_seconds": 331.8,
+    "overlap_seconds": 258.0
+  },
+  "attached_disk_images_after": "0"
+}

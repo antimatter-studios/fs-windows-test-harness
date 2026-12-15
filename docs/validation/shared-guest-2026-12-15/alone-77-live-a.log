@@ -1,0 +1,95 @@
+[harness] fs-windows-test-harness v4.8.2-1-g48103f4 (test/77-shared-guest-live @ 48103f4)
+[run-tests] preflight: SSH fswth-local
+[run-tests] VM lock: acquiring C:/fswth/77-live-a (each VM command bounded: 300s, each step: 900s)
+[run-tests] VM matrix lock staging directory exists: C:\fswth\77-live-a\.fswth-matrix.lock\b4a33072-dc5d-4e59-bab2-a37de90eff82
+[run-tests] VM matrix lock acquired: C:\fswth\77-live-a\.fswth-matrix.lock (run_id=1797330055472784214, host=homelab, pid=3509015)
+[ship] harness scripts/vm/ -> C:/fswth/77-live-a/harness/scripts/vm
+[ship] consumer scripts/fs-windows-test-harness/
+[ship] consumer binary target/test-opt/rust-ntfs
+[run]  cargo run --bin run-matrix locally
+[run]  HARNESS_IMAGE_DIR=/home/chris/tmp/77-images-a
+[run]  test_threads=4 (from max_parallel=4)
+
+    Finished `release` profile [optimized] target(s) in 0.21s
+     Running `/mnt/storage/projects/worktrees/rust-fs-ntfs/fs-windows-test-harness/runner/target/release/run-matrix --test-threads=4 repeat-mount`
+runner: max_parallel=4
+runner: reaped orphaned image dir /home/chris/tmp/77-images-a/1797328430517 (owner pid 2239085)
+================================================================
+rust-fs-ntfs — test matrix  |  2026-12-15 10:21:50 UTC  |  3 scenarios  |  parallel 4
+================================================================
+
+running 3 tests
+
+[10:21:50][+00:00:00] >>> mac-format-mac-write-win-repeat-mount-3-win-chkdsk
+
+[10:21:50][+00:00:00] >>> mac-format-win-repeat-mount-10-win-chkdsk
+
+[10:21:50][+00:00:00] >>> mac-format-win-repeat-mount-5-win-chkdsk
+[10:21:50][+00:00:00]   00 init-image           start (mac-format-mac-write-win-repeat-mount-3-win-chkdsk)
+[10:21:50][+00:00:00]   00 init-image           start (mac-format-win-repeat-mount-5-win-chkdsk)
+[10:21:50][+00:00:00]   00 init-image           start (mac-format-win-repeat-mount-10-win-chkdsk)
+[10:21:51][+00:00:00]   00 init-image           ok    00:00:00
+[10:21:51][+00:00:00]   00 init-image           ok    00:00:00
+[10:21:51][+00:00:00]   01 mac-format           start (mac-format-win-repeat-mount-5-win-chkdsk)
+[10:21:51][+00:00:00]   01 mac-format           start (mac-format-mac-write-win-repeat-mount-3-win-chkdsk)
+[10:21:51][+00:00:00]   00 init-image           ok    00:00:00
+[10:21:51][+00:00:00]   01 mac-format           start (mac-format-win-repeat-mount-10-win-chkdsk)
+[10:21:51][+00:00:00]   01 mac-format           ok    00:00:00
+[10:21:51][+00:00:00]   02 ship-to-vm           start (mac-format-win-repeat-mount-5-win-chkdsk)
+[10:21:51][+00:00:00]   01 mac-format           ok    00:00:00
+[10:21:51][+00:00:00]   01 mac-format           ok    00:00:00
+[10:21:51][+00:00:00]   02 mac-touch            start (mac-format-mac-write-win-repeat-mount-3-win-chkdsk)
+[10:21:51][+00:00:00]   02 ship-to-vm           start (mac-format-win-repeat-mount-10-win-chkdsk)
+[10:21:51][+00:00:00]   02 mac-touch            ok    00:00:00
+[10:21:51][+00:00:00]   03 mac-write            start (mac-format-mac-write-win-repeat-mount-3-win-chkdsk)
+[10:21:51][+00:00:00]   03 mac-write            ok    00:00:00
+[10:21:51][+00:00:00]   04 ship-to-vm           start (mac-format-mac-write-win-repeat-mount-3-win-chkdsk)
+[10:22:05][+00:00:14]   02 ship-to-vm           ok    00:00:14  (nfs-mac-format-win-repeat-mount-10-win-chkdsk.img)
+[10:22:05][+00:00:14]   03 win-chkdsk           start (mac-format-win-repeat-mount-10-win-chkdsk)
+[10:22:06][+00:00:15]   04 ship-to-vm           ok    00:00:14  (nfs-mac-format-mac-write-win-repeat-mount-3-win-chkdsk.img)
+[10:22:06][+00:00:15]   05 win-chkdsk           start (mac-format-mac-write-win-repeat-mount-3-win-chkdsk)
+[10:22:12][+00:00:22]   02 ship-to-vm           ok    00:00:21  (nfs-mac-format-win-repeat-mount-5-win-chkdsk.img)
+[10:22:12][+00:00:22]   03 win-chkdsk           start (mac-format-win-repeat-mount-5-win-chkdsk)
+[10:22:20][+00:00:30] first attempt — 0/3 done
+[10:22:50][+00:01:00] first attempt — 0/3 done
+[10:23:20][+00:01:30] first attempt — 0/3 done
+[10:23:20][+00:01:30]   03 win-chkdsk           ok    00:01:08
+[10:23:20][+00:01:30]   04 win-repeat-mount     start (mac-format-win-repeat-mount-5-win-chkdsk)
+[10:23:27][+00:01:37]   03 win-chkdsk           ok    00:01:22
+[10:23:27][+00:01:37]   04 win-repeat-mount     start (mac-format-win-repeat-mount-10-win-chkdsk)
+[10:23:28][+00:01:37]   05 win-chkdsk           ok    00:01:21
+[10:23:28][+00:01:37]   06 win-repeat-mount     start (mac-format-mac-write-win-repeat-mount-3-win-chkdsk)
+[10:23:50][+00:02:00] first attempt — 0/3 done
+[10:24:20][+00:02:30] first attempt — 0/3 done
+[10:24:50][+00:03:00] first attempt — 0/3 done
+[10:24:52][+00:03:02]   04 win-repeat-mount     ok    00:01:31
+[10:24:52][+00:03:02]   05 win-chkdsk           start (mac-format-win-repeat-mount-5-win-chkdsk)
+[10:24:52][+00:03:02]   06 win-repeat-mount     ok    00:01:24
+[10:24:52][+00:03:02]   07 win-chkdsk           start (mac-format-mac-write-win-repeat-mount-3-win-chkdsk)
+[10:25:20][+00:03:30] first attempt — 0/3 done
+[10:25:38][+00:03:47]   04 win-repeat-mount     ok    00:02:10
+[10:25:38][+00:03:47]   05 win-chkdsk           start (mac-format-win-repeat-mount-10-win-chkdsk)
+[10:25:50][+00:04:00] first attempt — 0/3 done
+[10:26:17][+00:04:27]   07 win-chkdsk           ok    00:01:25
+[10:26:17][+00:04:27] pass mac-format-mac-write-win-repeat-mount-3-win-chkdsk  (total 00:04:27)
+
+test mac-format-mac-write-win-repeat-mount-3-win-chkdsk ... [0m[32mok[0m
+[10:26:18][+00:04:27]   05 win-chkdsk           ok    00:01:25
+[10:26:18][+00:04:27] pass mac-format-win-repeat-mount-5-win-chkdsk  (total 00:04:27)
+
+test mac-format-win-repeat-mount-5-win-chkdsk           ... [0m[32mok[0m
+[10:26:20][+00:04:30] first attempt — 2/3 done
+[10:26:50][+00:05:00] first attempt — 2/3 done
+[10:27:11][+00:05:21]   05 win-chkdsk           ok    00:01:33
+[10:27:12][+00:05:21] pass mac-format-win-repeat-mount-10-win-chkdsk  (total 00:05:21)
+
+test mac-format-win-repeat-mount-10-win-chkdsk          ... [0m[32mok[0m
+
+test result: [0m[32mok[0m. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 321.56s
+
+
+===============================================================
+diagnostics: /mnt/storage/projects/worktrees/rust-fs-ntfs/77-live-a/test-diagnostics/matrix/
+test exit:   0  (0 = all passed/ignored; non-zero = at least one failed)
+===============================================================
+[run-tests] VM matrix lock released: C:\fswth\77-live-a\.fswth-matrix.lock (run_id=1797330055472784214)
