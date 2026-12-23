@@ -264,6 +264,9 @@ jobs:
       - name: local QEMU lifecycle checks (no guest needed)
         run: bash scripts/task.sh local-vm local-vm 200 22600 -- python3 -B tests/local-vm.py
 
+      - name: installed-driver verdict checks (no guest needed)
+        run: bash scripts/task.sh installed-driver installed-driver 20 1700 -- python3 -B tests/installed-driver.py
+
       - name: upload state-machine logs
         if: always()
         uses: actions/upload-artifact@v4
