@@ -18,7 +18,12 @@ cell then ran on a heavily contended host (load 26.82 -> 31.48 -> 36.82 on 32
 CPUs, three other QEMU VMs): its tiny scenario passed 1/1 but took 430.1 s
 wall, the smoke preflight failed with an SSH banner timeout (exit 2, 0/0
 scenarios), and Windows did not shut down within 300 s, so the cell is
-incomplete and still owes a quiet-host round 2.
+incomplete and still owes a quiet-host round 2. A 2048 MiB / 4 CPU round 2
+cell then passed all 6 scenarios but on an even more contended host (load
+43.34 -> 46.69 -> 58.73 on 32 CPUs, three other QEMU VMs, three more at the
+end): boot took 184.2 s, tiny 682.1 s wall, smoke 1314.6 s wall, and the guest
+paged out heavily (peak 8962 pages out/s), so its timings are not comparable
+with round 1 either.
 
 This pass ran on the homelab Linux x86_64 KVM host (Ryzen 9 9950X, 32 logical
 CPUs, ~29 GiB RAM) against the provisioned x64 Windows base at
@@ -29,9 +34,11 @@ was unchanged after the runs (`Base unchanged` in the sweep output).
 The sweep used `fs-windows-test-harness` `origin/main` at `7657794`,
 `rust-fs-ntfs` `origin/main` at `034fadf5` (the 4096 MiB / 2 CPU round 2,
 2048 MiB / 4 CPU round 1 and 2048 MiB / 2 CPU round 2 cells used the newest
-`rust-fs-ntfs` `origin/main` at `e62e71f1` at run time) and `xfs-win-driver`
-`origin/main` at `dcab2ae`. The 2048 MiB / 4 CPU round 1 and 2048 MiB / 2 CPU
-round 2 cells ran under QEMU 10.0.13 on the homelab. The `xfs-matrix-images` artifact
+`rust-fs-ntfs` `origin/main` at `e62e71f1` at run time, and the 2048 MiB / 4
+CPU round 2 cell used the newest `origin/main` at `d1e885ef`) and
+`xfs-win-driver` `origin/main` at `dcab2ae`. The 2048 MiB / 4 CPU round 1,
+2048 MiB / 2 CPU round 2 and 2048 MiB / 4 CPU round 2 cells ran under QEMU
+10.0.13 on the homelab. The `xfs-matrix-images` artifact
 was downloaded from xfs-win-driver CI run 52937496606 (artifact 18318531066).
 
 Only the rust-fs-ntfs workloads ran in this pass. The xfs-win-driver WinFsp
@@ -46,12 +53,13 @@ The 2026-11-03 records include the xfs workload; the new records here do not.
 A candidate default is acceptable only when every scenario passes and no
 workload's median wall time is more than **25%** slower than the same workload
 at 4096 MiB / 4 CPUs in the same sweep. That threshold is recorded now and is
-not yet applied: the remaining 2048 MiB cells, the 4096 MiB / 4 CPU repeat and
+not yet applied: the 2048 MiB / 2 CPU cell, the 4096 MiB / 4 CPU repeat and
 the xfs workload are still incomplete, the 3072 MiB / 4 CPU cell has one clean
 round and one failed round, the 4096 MiB / 2 CPU repeat passed under host
 contention that inflated its timings, the 2048 MiB / 4 CPU round 1 passed
-while paging out heavily, and the 2048 MiB / 2 CPU round 2 has only its tiny
-scenario measured because host contention stopped the smoke preflight.
+while paging out heavily and round 2 passed only on a host loaded above its
+CPU count, and the 2048 MiB / 2 CPU round 2 has only its tiny scenario measured
+because host contention stopped the smoke preflight.
 
 ## What was run
 
@@ -103,6 +111,7 @@ records:
 | 4096 | 2 | 2 | tiny 1/1 passed; smoke 5/5 passed | 126.5 | 1815 | 583.6 | 5/5 passed | 2493 | 2343 | 0 | 4.44/8.14/10.95 -> 15.39/16.54/14.86 -> 17.35/16.96/15.03 | 2 |
 | 2048 | 4 | 1 | tiny 1/1 passed; smoke 5/5 passed | 80.8 | 1171 | 353.2 | 5/5 passed | 1987 | 2494 | 2938 | 3.27/9.73/12.46 -> 5.07/8.83/11.12 -> 4.76/8.63/11.03 | 1 |
 | 2048 | 2 | 2 | tiny 1/1 passed; smoke aborted at preflight (SSH banner timeout) | 430.1 | 1493 | 11.4 | exit 2, 0/0 | 1498 | 2219 | 1493 | 26.82/20.18/16.71 -> 31.48/32.90/25.18 -> 36.82/32.86/27.06 | 3 |
+| 2048 | 4 | 2 | tiny 1/1 passed; smoke 5/5 passed | 682.1 | 1062 | 1314.6 | 5/5 passed | 1982 | 2555 | 8962 | 43.34/37.46/34.60 -> 46.69/47.86/46.95 -> 58.73/49.93/47.66 | 3 |
 
 The first attempt at 3072 MiB / 4 CPUs round 1 was interrupted by an SSH
 banner timeout during the smoke `scp` upload (boot 37.9 s, tiny 1/1 passed in
@@ -155,6 +164,20 @@ was powered off and its state cleaned up afterwards. The base hashes were
 unchanged (`Base unchanged`). This cell therefore measures only the tiny
 scenario, under contention, and still owes a complete quiet-host round 2.
 
+The 2048 MiB / 4 CPU round 2 run booted in 184.2 s at 2041 MiB visible / 4
+CPUs on a heavily contended host: load was 43.34/37.46/34.60 -> 46.69/47.86/46.95
+-> 58.73/49.93/47.66 on 32 CPUs, with three other QEMU processes at the start
+(`pids 1384998, 1385000, 1693500`) and three listed at the end. It passed all
+6 scenarios: tiny 1/1 (wall 682.1 s / runner 316.25 s / peak 1062 MiB) and
+smoke 5/5 (wall 1314.6 s / runner 1080.83 s; scenarios 564.4, 601.8, 508.8,
+480.0 and 600.7 s). The guest paged out heavily: peak commit 2555 MiB against
+2041 MiB visible, minimum available 59 MiB, 8962 pages out/s and 119006 pages
+in/s, CPU mean 69.5%. The cell therefore has two passes, but round 2's timings
+under host load above its CPU count are not comparable with round 1 and a
+quiet-host repeat would be needed before using them against the 25% threshold.
+The base hashes were unchanged (`Base unchanged`), and the VM shut down
+cleanly.
+
 The older 2026-11-03 rows (macOS host, all three workloads) are in
 [2026-11-03/results.json](../vm-size-2026-11-03/results.json) and summarised in
 [2026-11-03/README.md](../vm-size-2026-11-03/README.md).
@@ -165,7 +188,9 @@ The older 2026-11-03 rows (macOS host, all three workloads) are in
   round 2 had tiny pass slowly under host load above its CPU count and three
   other QEMU VMs, smoke stop at an SSH banner timeout before any scenario, and
   the guest fail to shut down within 300 s).
-- 2048 MiB, 4 CPUs, round 2 (round 1 passed all 6 scenarios but paged out).
+- 2048 MiB, 4 CPUs, a quiet-host repeat if its timings are to be used (round 1
+  passed while paging out heavily and round 2 passed while host load was
+  43-59 on 32 CPUs, with the guest paging out heavily).
 - 3072 MiB, 4 CPUs confirmation after the round 2 ship-to-vm failures.
 - 4096 MiB, 4 CPUs, round 2.
 - A quieter-host repeat of 4096 MiB / 2 CPUs round 2 if its timings are to be

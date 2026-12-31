@@ -10,9 +10,11 @@ are still 4096 MiB and 2 CPUs.
 with 2 CPUs has two complete runs here; the 2026-12-31 homelab pass added a
 clean round 1 and a failed round 2 at 3072 MiB / 4 CPUs, a passing 4096 MiB /
 2 CPU round 2 measured beside another 4 CPU Windows VM (so its timings are
-inflated), a passing 2048 MiB / 4 CPU round 1 that paged out heavily, and an
-incomplete 2048 MiB / 2 CPU round 2 on a heavily contended host (tiny passed
-slowly, smoke stopped at an SSH banner timeout before any scenario).
+inflated), a passing 2048 MiB / 4 CPU round 1 that paged out heavily, a
+passing 2048 MiB / 4 CPU round 2 on a heavily contended host (load 43-59 on 32
+CPUs, guest paging out heavily), and an incomplete 2048 MiB / 2 CPU round 2 on
+a heavily contended host (tiny passed slowly, smoke stopped at an SSH banner
+timeout before any scenario).
 Other workers held the two VM slots this host allows for much of the time, and
 the host's load then made a further run unusable. The runs still owed
 are listed under [Remaining runs](#remaining-runs).
@@ -87,7 +89,8 @@ start.
 - 2048 MiB, 2 CPUs, a complete round 2 on a quiet host (the 2026-12-31
   attempt passed tiny slowly under host load above 30 and stopped smoke at an
   SSH banner timeout)
-- 2048 MiB, 4 CPUs, round 2
+- 2048 MiB, 4 CPUs, a quiet-host repeat if its timings are used (round 2
+  passed on a host loaded above its CPU count)
 - 3072 MiB, 4 CPUs confirmation (round 2 failed two ship-to-vm steps)
 - 4096 MiB, 4 CPUs, round 2
 - 4096 MiB, 2 CPUs, round 2 on a quiet host if its timings are used
