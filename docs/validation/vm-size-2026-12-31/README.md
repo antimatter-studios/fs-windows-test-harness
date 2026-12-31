@@ -29,7 +29,10 @@ VMs, so its wall times are inflated against round 1 as well. A 3072 MiB / 4
 CPU round 3 confirmation cell then passed all 6 scenarios on a host whose load
 was 26-37 on 32 CPUs beside several other QEMU VMs, so it confirms that 3072
 MiB / 4 CPUs can pass the full matrix but its wall times are inflated too; the
-round 2 ship-to-vm failures remain recorded.
+round 2 ship-to-vm failures remain recorded. Finally, a complete 2048 MiB / 2
+CPU round 2 cell passed all 6 scenarios on a host whose load was 8-16 on 32
+CPUs beside other QEMU processes, replacing the earlier contended partial
+attempt (boot 24.9 s, tiny 89.3 s wall, smoke 461.7 s wall, guest paging).
 
 This pass ran on the homelab Linux x86_64 KVM host (Ryzen 9 9950X, 32 logical
 CPUs, ~29 GiB RAM) against the provisioned x64 Windows base at
@@ -38,11 +41,11 @@ x86_64-pc-windows-msvc, WinFsp installed, `rust-img-vhd.exe` present). The base
 was unchanged after the runs (`Base unchanged` in the sweep output).
 
 The sweep used `fs-windows-test-harness` `origin/main` at `7657794`,
-`rust-fs-ntfs` `origin/main` at `034fadf5` (the 4096 MiB / 2 CPU round 2,
-2048 MiB / 4 CPU round 1 and 2048 MiB / 2 CPU round 2 cells used the newest
-`rust-fs-ntfs` `origin/main` at `e62e71f1` at run time, and the 2048 MiB / 4
-CPU round 2, 4096 MiB / 4 CPU round 2 and 3072 MiB / 4 CPU round 3 cells used
-the newest `origin/main` at `d1e885ef`) and `xfs-win-driver` `origin/main` at
+`rust-fs-ntfs` `origin/main` at `034fadf5` (the 4096 MiB / 2 CPU round 2 and
+2048 MiB / 4 CPU round 1 cells used the newest `rust-fs-ntfs` `origin/main` at
+`e62e71f1` at run time, and the 2048 MiB / 4 CPU round 2, 4096 MiB / 4 CPU
+round 2, 3072 MiB / 4 CPU round 3 and complete 2048 MiB / 2 CPU round 2 cells
+used the newest `origin/main` at `d1e885ef`) and `xfs-win-driver` `origin/main` at
 `dcab2ae`. The 2048 MiB /
 4 CPU round 1, 2048 MiB / 2 CPU round 2, 2048 MiB / 4 CPU round 2 and
 4096 MiB / 4 CPU round 2 cells ran under QEMU 10.0.13 on the homelab. The `xfs-matrix-images` artifact
@@ -60,14 +63,15 @@ The 2026-11-03 records include the xfs workload; the new records here do not.
 A candidate default is acceptable only when every scenario passes and no
 workload's median wall time is more than **25%** slower than the same workload
 at 4096 MiB / 4 CPUs in the same sweep. That threshold is recorded now and is
-not yet applied: the 2048 MiB / 2 CPU cell and the xfs workload are still
-incomplete, the 3072 MiB / 4 CPU cell has one clean pass, one failed round and
-a round 3 pass under host contention that inflated its timings, the 4096 MiB /
-2 CPU and 4096 MiB / 4 CPU round 2 cells passed under host contention that
-inflated their timings, the 2048 MiB / 4 CPU round 1 passed while paging out
-heavily and round 2 passed only on a host loaded above its CPU count, and the
-2048 MiB / 2 CPU round 2 has only its tiny scenario measured because host
-contention stopped the smoke preflight.
+not yet applied: the xfs workload is still unmeasured, the 3072 MiB / 4 CPU
+cell has one clean pass, one failed round and a round 3 pass under host
+contention that inflated its timings, the 4096 MiB / 2 CPU and 4096 MiB / 4
+CPU round 2 cells passed under host contention that inflated their timings,
+the 2048 MiB / 4 CPU round 1 passed while paging out heavily and round 2
+passed only on a host loaded above its CPU count, and the 2048 MiB / 2 CPU
+round 2 is now complete (6/6 passed) but was measured at host load 8-16 on 32
+CPUs beside other QEMU processes, so its timings are inflated against the
+2026-12-31 round 1 and need a quieter-host repeat if used for the threshold.
 
 ## What was run
 
@@ -118,7 +122,7 @@ records:
 | 3072 | 4 | 2 | tiny 1/1 passed; smoke 3/5 (2 ship-to-vm failures) | 92.4 | 1339 | 330.8 | exit 101, 3/5 | 2571 | 2423 | 3923 | 24.34/17.00/18.77 -> 8.43/13.96/16.97 -> 8.90/13.73/16.83 | 2 |
 | 4096 | 2 | 2 | tiny 1/1 passed; smoke 5/5 passed | 126.5 | 1815 | 583.6 | 5/5 passed | 2493 | 2343 | 0 | 4.44/8.14/10.95 -> 15.39/16.54/14.86 -> 17.35/16.96/15.03 | 2 |
 | 2048 | 4 | 1 | tiny 1/1 passed; smoke 5/5 passed | 80.8 | 1171 | 353.2 | 5/5 passed | 1987 | 2494 | 2938 | 3.27/9.73/12.46 -> 5.07/8.83/11.12 -> 4.76/8.63/11.03 | 1 |
-| 2048 | 2 | 2 | tiny 1/1 passed; smoke aborted at preflight (SSH banner timeout) | 430.1 | 1493 | 11.4 | exit 2, 0/0 | 1498 | 2219 | 1493 | 26.82/20.18/16.71 -> 31.48/32.90/25.18 -> 36.82/32.86/27.06 | 3 |
+| 2048 | 2 | 2 | tiny 1/1 passed; smoke 5/5 passed | 89.3 | 1144 | 461.7 | 5/5 passed | 1910 | 2416 | 2036 | 9.55/13.19/15.45 -> 8.09/15.10/16.13 -> 7.92/14.95/16.08 | 3 |
 | 2048 | 4 | 2 | tiny 1/1 passed; smoke 5/5 passed | 682.1 | 1062 | 1314.6 | 5/5 passed | 1982 | 2555 | 8962 | 43.34/37.46/34.60 -> 46.69/47.86/46.95 -> 58.73/49.93/47.66 | 3 |
 | 4096 | 4 | 2 | tiny 1/1 passed; smoke 5/5 passed | 113.2 | 1576 | 674.3 | 5/5 passed | 2541 | 2572 | 0 | 19.94/17.31/21.86 -> 17.93/23.30/24.02 -> 18.12/22.55/23.73 | 4 |
 | 3072 | 4 | 3 | tiny 1/1 passed; smoke 5/5 passed | 181.6 | 1462 | 1194.1 | 5/5 passed | 2724 | 2511 | 0 | 31.21/22.47/24.66 -> 25.87/30.42/32.54 -> 37.35/33.12/33.27 | 6 |
@@ -160,19 +164,24 @@ load was 3.27/9.73/12.46 -> 5.07/8.83/11.12 -> 4.76/8.63/11.03 on 32 CPUs,
 with one other QEMU VM at the start (`pid 3054838`) and four QEMU processes
 listed at the end; the script reached its closing `Base unchanged` print.
 
-The 2048 MiB / 2 CPU round 2 run booted in 108.1 s at 2041 MiB visible / 2
-CPUs on a heavily loaded host: load was 26.82/20.18/16.71 -> 31.48/32.90/25.18
--> 36.82/32.86/27.06 on 32 CPUs, with three other QEMU processes at the start
-(`pids 3913424, 3913426, 3966782`). `mac-format-tiny-32mib` passed 1/1 in
-430.1 s wall / 261.42 s runner (against 52.7 s / 29.67 s in the 2026-11-03
-round 1), with guest CPU mean 95.2%, peak commit 2219 MiB against 2041 MiB
-visible and 1493 pages out/s. The smoke pass then failed preflight after 11.4 s
-with `Connection timed out during banner exchange` on port 22370 (exit 2, 0/0
-scenarios, no `rust-ntfs` run), and Windows did not shut down within 300 s
-(`shutdown_error` recorded in `results.json`); the throwaway overlay instance
-was powered off and its state cleaned up afterwards. The base hashes were
-unchanged (`Base unchanged`). This cell therefore measures only the tiny
-scenario, under contention, and still owes a complete quiet-host round 2.
+The 2048 MiB / 2 CPU round 2 cell was first attempted on a heavily loaded
+host (load 26.82/20.18/16.71 -> 31.48/32.90/25.18 -> 36.82/32.86/27.06 on 32
+CPUs, three other QEMU processes at the start, `pids 3913424, 3913426,
+3966782`): it booted in 108.1 s, tiny passed 1/1 in 430.1 s wall, smoke stopped
+at preflight after 11.4 s with an SSH banner timeout (exit 2, 0/0 scenarios),
+and Windows did not shut down within 300 s. That incomplete record was replaced
+by a complete rerun on a quieter host. The rerun booted in 24.9 s at 2041 MiB
+visible / 2 CPUs with host load 9.55/13.19/15.45 -> 8.09/15.10/16.13 ->
+7.92/14.95/16.08 on 32 CPUs, three other QEMU processes at the start and one
+after. `mac-format-tiny-32mib` passed 1/1 (wall 89.3 s, runner 40.91 s, peak
+1144 MiB) and smoke passed 5/5 (wall 461.7 s, runner 410.31 s; scenarios 257.0,
+282.4, 221.2, 193.0 and 217.3 s). Guest peak was 1910 MiB, commit 2416 MiB
+against 2041 MiB visible, minimum available 131 MiB, peak 2036 pages out/s and
+261552 pages in/s, CPU mean 55.8%; the guest paged out. The VM shut down
+cleanly and the base hashes were unchanged (`Base unchanged`). The cell is a
+complete pass, though still slower than the 2026-11-03 round 1 (tiny 52.7 s,
+smoke 169 s), so its timings need a quieter-host repeat if used for the 25%
+threshold.
 
 The 2048 MiB / 4 CPU round 2 run booted in 184.2 s at 2041 MiB visible / 4
 CPUs on a heavily contended host: load was 43.34/37.46/34.60 -> 46.69/47.86/46.95
@@ -231,10 +240,10 @@ The older 2026-11-03 rows (macOS host, all three workloads) are in
 
 ## Remaining
 
-- 2048 MiB, 2 CPUs, a complete round 2 on a quiet host (the 2026-12-31
-  round 2 had tiny pass slowly under host load above its CPU count and three
-  other QEMU VMs, smoke stop at an SSH banner timeout before any scenario, and
-  the guest fail to shut down within 300 s).
+- 2048 MiB, 2 CPUs, a quieter-host repeat if its timings are to be used against
+  the 25% threshold (the complete 2026-12-31 round 2 passed 6/6 at host load
+  8-16 on 32 CPUs beside other QEMU processes, with guest paging; tiny 89.3 s
+  and smoke 461.7 s against 52.7 s and 169 s in the 2026-11-03 round 1).
 - 2048 MiB, 4 CPUs, a quiet-host repeat if its timings are to be used (round 1
   passed while paging out heavily and round 2 passed while host load was
   43-59 on 32 CPUs, with the guest paging out heavily).

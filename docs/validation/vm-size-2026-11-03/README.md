@@ -87,9 +87,9 @@ start.
 
 ## Remaining runs
 
-- 2048 MiB, 2 CPUs, a complete round 2 on a quiet host (the 2026-12-31
-  attempt passed tiny slowly under host load above 30 and stopped smoke at an
-  SSH banner timeout)
+- 2048 MiB, 2 CPUs, a quieter-host repeat if its timings are used (the
+  2026-12-31 round 2 completed 6/6 at host load 8-16 on 32 CPUs beside other
+  QEMU processes, so its timings are inflated against the 2026-11-03 round 1)
 - 2048 MiB, 4 CPUs, a quiet-host repeat if its timings are used (round 2
   passed on a host loaded above its CPU count)
 - 3072 MiB, 4 CPUs, a quiet-host repeat if its timings are used (round 2
