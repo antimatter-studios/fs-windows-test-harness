@@ -3,7 +3,8 @@
 
 Every run boots a new instance of the base at one size, samples the guest's
 memory over SSH while the consumer's matrix runs, and records what the matrix
-reported, how long it took, and vm_stat and any other VMs on the host. Rounds
+reported, how long it took, and the host's load average, memory (vm_stat on
+macOS, /proc/meminfo on Linux) and any other VMs. Rounds
 visit every size before repeating one, so a change on the host over time lands
 on all sizes rather than on the last one measured.
 """
@@ -15,6 +16,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -45,24 +47,45 @@ def other_vms():
         raise RuntimeError(f"Cannot count host VMs: {processes.stderr}")
     found = []
     for line in processes.stdout.splitlines():
-        if not re.match(r"\d+ /opt/homebrew/bin/qemu-system-", line):
+        match = re.match(r"(\d+) (\S*qemu-system-\S*)", line)
+        if not match:
             continue
         memory = re.search(r" -m (\S+)", line)
-        found.append({"pid": int(line.split()[0]), "memory": memory.group(1) if memory else None})
+        found.append({"pid": int(match.group(1)), "memory": memory.group(1) if memory else None})
     return found
 
 
 def host_memory():
-    text = subprocess.run(["vm_stat"], check=True, capture_output=True, text=True).stdout
-    page = int(re.search(r"page size of (\d+) bytes", text).group(1))
-    pages = {name: int(count) for name, count in re.findall(r"^(?:Pages )?([^:\n]+):\s+(\d+)\.", text, re.MULTILINE)}
+    load = [round(value, 2) for value in os.getloadavg()]
     gib = 1024 ** 3
+    if sys.platform == "darwin":
+        text = subprocess.run(["vm_stat"], check=True, capture_output=True, text=True).stdout
+        page = int(re.search(r"page size of (\d+) bytes", text).group(1))
+        pages = {name: int(count) for name, count in re.findall(r"^(?:Pages )?([^:\n]+):\s+(\d+)\.", text, re.MULTILINE)}
+        return {
+            "load_1": load[0],
+            "load_5": load[1],
+            "load_15": load[2],
+            "cpus": os.cpu_count(),
+            "free_gib": round(pages["free"] * page / gib, 2),
+            "inactive_gib": round(pages["inactive"] * page / gib, 2),
+            "compressor_gib": round(pages["occupied by compressor"] * page / gib, 2),
+            "pageouts": pages["Pageouts"],
+            "swapouts": pages["Swapouts"],
+        }
+    fields = {}
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        name, value = line.split(":", 1)
+        fields[name] = int(value.split()[0]) * 1024
     return {
-        "free_gib": round(pages["free"] * page / gib, 2),
-        "inactive_gib": round(pages["inactive"] * page / gib, 2),
-        "compressor_gib": round(pages["occupied by compressor"] * page / gib, 2),
-        "pageouts": pages["Pageouts"],
-        "swapouts": pages["Swapouts"],
+        "load_1": load[0],
+        "load_5": load[1],
+        "load_15": load[2],
+        "cpus": os.cpu_count(),
+        "free_gib": round(fields.get("MemFree", 0) / gib, 2),
+        "inactive_gib": round(fields.get("Inactive(file)", 0) / gib, 2),
+        "available_gib": round(fields.get("MemAvailable", 0) / gib, 2),
+        "swap_free_gib": round(fields.get("SwapFree", 0) / gib, 2),
     }
 
 
@@ -100,6 +123,7 @@ def remove_state(state):
     names = [
         "ssh-key", "ssh_config", "known_hosts", "vm.json", "operation.lock",
         "qemu.log", "serial.log", "bin/ssh", "bin/scp", vm.RUN_DISK, vm.RUN_VARS,
+        "active-runs.json", "active-runs.lock",
     ]
     for name in names:
         (state / name).unlink(missing_ok=True)

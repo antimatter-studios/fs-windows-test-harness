@@ -2,19 +2,35 @@
 
 ## Status
 
+The sweep was resumed on the homelab on 2026-12-31; the partial live runs
+are recorded in [2026-12-31](../vm-size-2026-12-31/README.md). The defaults
+are still 4096 MiB and 2 CPUs.
+
 **Not finished, so the defaults stay at 4096 MiB and 2 CPUs.** Only 3072 MiB
-with 2 CPUs has two complete runs. Other workers held the two VM slots this host
-allows for much of the time, and the host's load then made a further run
-unusable. The runs still owed are listed under [Remaining runs](#remaining-runs).
+with 2 CPUs has two complete runs here; the 2026-12-31 homelab pass added a
+clean round 1, a failed round 2 and a passing contended round 3 at 3072 MiB /
+4 CPUs, a passing 4096 MiB /
+2 CPU round 2 measured beside another 4 CPU Windows VM (so its timings are
+inflated), a passing 2048 MiB / 4 CPU round 1 that paged out heavily, a
+passing 2048 MiB / 4 CPU round 2 on a heavily contended host (load 43-59 on 32
+CPUs, guest paging out heavily), and an incomplete 2048 MiB / 2 CPU round 2 on
+a heavily contended host (tiny passed slowly, smoke stopped at an SSH banner
+timeout before any scenario).
+Other workers held the two VM slots this host allows for much of the time, and
+the host's load then made a further run unusable. The runs still owed
+are listed under [Remaining runs](#remaining-runs).
 
 What the runs so far show, each with the limits named:
 
-- **Nothing failed.** Every scenario passed at every size measured, down to
-  2048 MiB and 2 CPUs.
+- **Nothing failed in the 2026-11-03 runs.** Every scenario passed at every
+  size measured, down to 2048 MiB and 2 CPUs (the homelab 3072 MiB / 4 CPU
+  round 2 in 2026-12-31 failed two ship-to-vm steps).
 - **2048 MiB looks too small.** In its one run the guest build took 7m 23s and
   the driver scenarios 237 s, against 1m 19s and 55 s at 4096 MiB. The guest
-  paged out at that size (peak 361 pages/s) and at no other. One run does not
-  separate this from the host's state at the time.
+  paged out at that size (peak 361 pages/s) and at no other in these runs;
+  the 2026-12-31 2048 MiB / 4 CPU round 1 passed but also paged out heavily
+  (peak 2938 pages/s). One run does not separate this from the host's state at
+  the time.
 - **3072 MiB looks slower than 4096 MiB:** builds of 1m 44s and 1m 33s and driver
   scenarios of 87 s and 65 s, in two runs, against one run at 4096 MiB.
 - **4 CPUs show no gain so far.** At 4096 MiB the build took 1m 15s against
@@ -71,13 +87,19 @@ start.
 
 ## Remaining runs
 
-- 2048 MiB, 2 CPUs, round 2
-- 2048 MiB, 4 CPUs, round 1
-- 2048 MiB, 4 CPUs, round 2
-- 3072 MiB, 4 CPUs, round 1
-- 3072 MiB, 4 CPUs, round 2
-- 4096 MiB, 2 CPUs, round 2
-- 4096 MiB, 4 CPUs, round 2
+- 2048 MiB, 2 CPUs, a quieter-host repeat if its timings are used (the
+  2026-12-31 round 2 completed 6/6 at host load 8-16 on 32 CPUs beside other
+  QEMU processes, so its timings are inflated against the 2026-11-03 round 1)
+- 2048 MiB, 4 CPUs, a quiet-host repeat if its timings are used (round 2
+  passed on a host loaded above its CPU count)
+- 3072 MiB, 4 CPUs, a quiet-host repeat if its timings are used (round 2
+  failed two ship-to-vm steps; round 3 passed all 6 scenarios under host load
+  26-37 on 32 CPUs and other QEMU VMs)
+- 4096 MiB, 4 CPUs, a quiet-host repeat of round 2 if its timings are used
+  (the 2026-12-31 round 2 passed all 6 scenarios under host load 18-24 on 32
+  CPUs and other QEMU processes, with boot 82.4 s and smoke 674.3 s against
+  28.9 s and 231.6 s in the 2026-11-03 round 1)
+- 4096 MiB, 2 CPUs, round 2 on a quiet host if its timings are used
 
 From a checkout of this tree, with the two consumers beside a harness checkout,
 each with a `.test-env` naming `VM_HOST=fswth-local`, an empty `SSH_KEY` and its

@@ -84,7 +84,8 @@ copied into the state directory, so a later QEMU upgrade does not change an
 installed guest's firmware.
 
 Resources: 2 virtual CPUs, 4 GiB RAM, about 6 GiB of cached media and a sparse
-128 GiB guest disk, on every host. [Partial measurements](validation/vm-size-2026-11-03/README.md)
+128 GiB guest disk, on every host. [Partial measurements](validation/vm-size-2026-11-03/README.md),
+continued on the homelab on [2026-12-31](validation/vm-size-2026-12-31/README.md),
 have not yet shown a smaller size that keeps a run's speed. Large matrices also need room for host
 images. Run one matrix at a time unless
 [its conditions for sharing a guest](#one-guest-several-test-runs) hold, and
