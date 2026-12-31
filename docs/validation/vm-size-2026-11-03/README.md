@@ -8,7 +8,8 @@ are still 4096 MiB and 2 CPUs.
 
 **Not finished, so the defaults stay at 4096 MiB and 2 CPUs.** Only 3072 MiB
 with 2 CPUs has two complete runs here; the 2026-12-31 homelab pass added a
-clean round 1 and a failed round 2 at 3072 MiB / 4 CPUs, a passing 4096 MiB /
+clean round 1, a failed round 2 and a passing contended round 3 at 3072 MiB /
+4 CPUs, a passing 4096 MiB /
 2 CPU round 2 measured beside another 4 CPU Windows VM (so its timings are
 inflated), a passing 2048 MiB / 4 CPU round 1 that paged out heavily, a
 passing 2048 MiB / 4 CPU round 2 on a heavily contended host (load 43-59 on 32
@@ -91,7 +92,9 @@ start.
   SSH banner timeout)
 - 2048 MiB, 4 CPUs, a quiet-host repeat if its timings are used (round 2
   passed on a host loaded above its CPU count)
-- 3072 MiB, 4 CPUs confirmation (round 2 failed two ship-to-vm steps)
+- 3072 MiB, 4 CPUs, a quiet-host repeat if its timings are used (round 2
+  failed two ship-to-vm steps; round 3 passed all 6 scenarios under host load
+  26-37 on 32 CPUs and other QEMU VMs)
 - 4096 MiB, 4 CPUs, a quiet-host repeat of round 2 if its timings are used
   (the 2026-12-31 round 2 passed all 6 scenarios under host load 18-24 on 32
   CPUs and other QEMU processes, with boot 82.4 s and smoke 674.3 s against
