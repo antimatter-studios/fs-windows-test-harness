@@ -178,6 +178,14 @@ quiet-host repeat would be needed before using them against the 25% threshold.
 The base hashes were unchanged (`Base unchanged`), and the VM shut down
 cleanly.
 
+A 4096 MiB / 4 CPU round 2 attempt started on the same homelab host during
+heavy contention (load rising to 66.44 on 32 CPUs, four QEMU processes
+running). It booted in 88.3 s and then the guest-tools status query timed out
+over SSH after 120 s, before either workload started; no scenario ran, the VM
+shut down cleanly, the base hashes were unchanged (`Base unchanged`), and the
+empty record was removed from `results.json` so the cell still resumes as
+unmeasured.
+
 The older 2026-11-03 rows (macOS host, all three workloads) are in
 [2026-11-03/results.json](../vm-size-2026-11-03/results.json) and summarised in
 [2026-11-03/README.md](../vm-size-2026-11-03/README.md).
@@ -192,7 +200,9 @@ The older 2026-11-03 rows (macOS host, all three workloads) are in
   passed while paging out heavily and round 2 passed while host load was
   43-59 on 32 CPUs, with the guest paging out heavily).
 - 3072 MiB, 4 CPUs confirmation after the round 2 ship-to-vm failures.
-- 4096 MiB, 4 CPUs, round 2.
+- 4096 MiB, 4 CPUs, round 2 (the 2026-12-31 attempt booted in 88.3 s but
+  timed out on the guest-tools SSH query after 120 s under host load 66.44
+  and four QEMU processes, before any workload started).
 - A quieter-host repeat of 4096 MiB / 2 CPUs round 2 if its timings are to be
   used against the 25% threshold.
 - xfs-win-driver `win-mount` on every cell: needs LLVM/libclang and the four

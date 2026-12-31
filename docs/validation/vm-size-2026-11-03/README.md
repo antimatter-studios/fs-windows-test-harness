@@ -92,7 +92,8 @@ start.
 - 2048 MiB, 4 CPUs, a quiet-host repeat if its timings are used (round 2
   passed on a host loaded above its CPU count)
 - 3072 MiB, 4 CPUs confirmation (round 2 failed two ship-to-vm steps)
-- 4096 MiB, 4 CPUs, round 2
+- 4096 MiB, 4 CPUs, round 2 (the 2026-12-31 attempt booted in 88.3 s but
+  timed out on the guest-tools SSH query before any workload started)
 - 4096 MiB, 2 CPUs, round 2 on a quiet host if its timings are used
 
 From a checkout of this tree, with the two consumers beside a harness checkout,
