@@ -7,6 +7,9 @@ On 2026-12-31 the owner approved running the live sizing sweep on the homelab,
 verbatim: "you could do this now if you wanted on the homelab, I'm ok with
 that". The sweep was resumed from
 [2026-11-03](../vm-size-2026-11-03/README.md) with `tests/vm-size-live.py`.
+The interrupted 3072 MiB / 4 CPU round 1 record was replaced by a complete
+rerun and round 2 was run as well: round 1 passed, round 2 failed two of five
+smoke scenarios at `ship-to-vm` while the guest paged out (see Results).
 
 This pass ran on the homelab Linux x86_64 KVM host (Ryzen 9 9950X, 32 logical
 CPUs, ~29 GiB RAM) against the provisioned x64 Windows base at
@@ -31,8 +34,9 @@ The 2026-11-03 records include the xfs workload; the new records here do not.
 A candidate default is acceptable only when every scenario passes and no
 workload's median wall time is more than **25%** slower than the same workload
 at 4096 MiB / 4 CPUs in the same sweep. That threshold is recorded now and is
-not yet applied: the 3072 MiB / 4 CPU cell, the 2048 MiB cells and the 4096 MiB
-/ 4 CPU repeat, and the xfs workload, are still incomplete.
+not yet applied: the 2048 MiB cells, the 4096 MiB / 4 CPU repeat and the xfs
+workload are still incomplete, and the 3072 MiB / 4 CPU cell has one clean
+round and one failed round.
 
 ## What was run
 
@@ -64,29 +68,40 @@ RUSTUP_TOOLCHAIN=1.95.0 python3 -u -B tests/vm-size-live.py \
   --state-root /home/chris/tmp/win-65/states \
   --workload /home/chris/tmp/win-65/rust-fs-ntfs:mac-format-tiny-32mib \
   --workload /home/chris/tmp/win-65/rust-fs-ntfs:smoke \
-  --size 3072:4 --first-round 1 --rounds 1 --slots 3 --slot-wait 60 \
+  --size 3072:4 --first-round 1 --rounds 2 --slots 3 --slot-wait 60 \
   --output /home/chris/tmp/win-65/results.json
 ```
+
+The rerun used `--slots 8` because other QEMU processes were running on the
+host; the slot count only gates starting a run, not the measurements.
 
 ## Results
 
 The complete resumed state is in [results.json](results.json) (the five
-2026-11-03 records followed by the 2026-12-31 homelab record). The new record:
+2026-11-03 records followed by the 2026-12-31 homelab records). The new
+records:
 
 | MiB | CPUs | Round | Result | tiny wall s | tiny peak MiB | smoke wall s | smoke result | guest peak MiB | guest commit MiB | pages out/s | host load before -> during -> after | other VMs |
 | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- | --- |
-| 3072 | 4 | 1 | tiny 1/1 passed; smoke interrupted | 134.2 | 1472 | 68.4 | exit 255, 0/0 (SSH banner timeout during ship) | 2378 | 2186 | 0 | 17.56/19.30/19.72 -> 28.40/28.46/23.55 -> 24.20/27.12/23.41 | none |
+| 3072 | 4 | 1 | tiny 1/1 passed; smoke 5/5 passed | 84.3 | 1402 | 363.5 | 5/5 passed | 2454 | 2307 | 0 | 13.15/15.79/21.02 -> 20.42/15.60/18.41 -> 24.34/17.00/18.77 | 2 |
+| 3072 | 4 | 2 | tiny 1/1 passed; smoke 3/5 (2 ship-to-vm failures) | 92.4 | 1339 | 330.8 | exit 101, 3/5 | 2571 | 2423 | 3923 | 24.34/17.00/18.77 -> 8.43/13.96/16.97 -> 8.90/13.73/16.83 | 2 |
 
-The guest booted in 37.9 s at 3065 MiB visible / 4 CPUs. `mac-format-tiny-32mib`
-passed 1/1 (78.68 s runner, 134.2 s wall) with chkdsk validation. The `smoke`
-run then hit `Connection timed out during banner exchange` / `Connection to
-127.0.0.1 port 22370 timed out` during its `scp` upload, exit 255 with 0
-scenarios executed; that is a host SSH timeout under load (the host load
-average rose to 28.46 on 32 CPUs during the run, see 2026-12-15 for the same
-transient SSH connect timeout on the homelab), not a scenario failure. The
-cell is therefore **incomplete**: delete its record from `results.json` before
-resuming 3072 MiB / 4 CPUs round 1, because the resumable script skips any
-size/CPU/round already present.
+The first attempt at 3072 MiB / 4 CPUs round 1 was interrupted by an SSH
+banner timeout during the smoke `scp` upload (boot 37.9 s, tiny 1/1 passed in
+78.68 s runner / 134.2 s wall, smoke exit 255 with 0/0 scenarios); its record
+was replaced by the complete rerun above. The rerun round 1 booted in 25.1 s
+at 3065 MiB visible / 4 CPUs and passed all 6 scenarios, with chkdsk
+validation and no paging.
+
+Round 2 booted in 14.1 s and passed `mac-format-tiny-32mib` (1/1) and three
+smoke scenarios, but `mac-format-mac-write-win-repeat-mount-3-win-chkdsk` and
+`mac-format-mkdir-set-dirty-win-chkdsk` both failed at `ship-to-vm` (exit 1
+after 52 s; the runner reports `step 4 (ship-to-vm) exit Some(1) != expected
+0` and `step 5 (ship-to-vm) exit Some(1) != expected 0`, exit 101, 3/5
+passed). The guest paged out during that round (peak 3923 pages out/s, peak
+commit 2423 MiB against 3065 MiB visible), unlike both rounds at 2 CPUs and
+round 1 at 4 CPUs. This cell therefore has one clean pass and one failed
+round, so 3072 MiB / 4 CPUs does not qualify as failure-free.
 
 The older 2026-11-03 rows (macOS host, all three workloads) are in
 [2026-11-03/results.json](../vm-size-2026-11-03/results.json) and summarised in
@@ -96,7 +111,6 @@ The older 2026-11-03 rows (macOS host, all three workloads) are in
 
 - 2048 MiB, 2 and 4 CPUs, two rounds each (the 2026-11-03 round 1 is the only
   2048 MiB / 2 CPU run; it paged out and was slow).
-- 3072 MiB, 4 CPUs, round 1 (its partial record above is interrupted by host SSH timeout and must be rerun) and round 2.
 - 4096 MiB, 2 and 4 CPUs, round 2.
 - xfs-win-driver `win-mount` on every cell: needs LLVM/libclang and the four
   sibling crates in the guest base (or shipped with the consumer tree), or a

@@ -7,9 +7,11 @@ are recorded in [2026-12-31](../vm-size-2026-12-31/README.md). The defaults
 are still 4096 MiB and 2 CPUs.
 
 **Not finished, so the defaults stay at 4096 MiB and 2 CPUs.** Only 3072 MiB
-with 2 CPUs has two complete runs. Other workers held the two VM slots this host
-allows for much of the time, and the host's load then made a further run
-unusable. The runs still owed are listed under [Remaining runs](#remaining-runs).
+with 2 CPUs has two complete runs here; the 2026-12-31 homelab pass added a
+clean round 1 and a failed round 2 at 3072 MiB / 4 CPUs. Other workers held the
+two VM slots this host allows for much of the time, and the host's load then
+made a further run unusable. The runs still owed are listed under
+[Remaining runs](#remaining-runs).
 
 What the runs so far show, each with the limits named:
 
