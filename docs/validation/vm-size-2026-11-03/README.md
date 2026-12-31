@@ -2,6 +2,10 @@
 
 ## Status
 
+The sweep was resumed on the homelab on 2026-12-31; the partial live runs
+are recorded in [2026-12-31](../vm-size-2026-12-31/README.md). The defaults
+are still 4096 MiB and 2 CPUs.
+
 **Not finished, so the defaults stay at 4096 MiB and 2 CPUs.** Only 3072 MiB
 with 2 CPUs has two complete runs. Other workers held the two VM slots this host
 allows for much of the time, and the host's load then made a further run
