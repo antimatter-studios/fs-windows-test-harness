@@ -9,7 +9,9 @@ that". The sweep was resumed from
 [2026-11-03](../vm-size-2026-11-03/README.md) with `tests/vm-size-live.py`.
 The interrupted 3072 MiB / 4 CPU round 1 record was replaced by a complete
 rerun and round 2 was run as well: round 1 passed, round 2 failed two of five
-smoke scenarios at `ship-to-vm` while the guest paged out (see Results).
+smoke scenarios at `ship-to-vm` while the guest paged out (see Results). A
+later 4096 MiB / 2 CPU round 2 cell passed all 6 scenarios, but on a contended
+host beside another Win32 VM, so its wall times are not comparable with round 1.
 
 This pass ran on the homelab Linux x86_64 KVM host (Ryzen 9 9950X, 32 logical
 CPUs, ~29 GiB RAM) against the provisioned x64 Windows base at
@@ -18,9 +20,10 @@ x86_64-pc-windows-msvc, WinFsp installed, `rust-img-vhd.exe` present). The base
 was unchanged after the runs (`Base unchanged` in the sweep output).
 
 The sweep used `fs-windows-test-harness` `origin/main` at `7657794`,
-`rust-fs-ntfs` `origin/main` at `034fadf5` and `xfs-win-driver` `origin/main`
-at `dcab2ae`. The `xfs-matrix-images` artifact was downloaded from
-xfs-win-driver CI run 52937496606 (artifact 18318531066).
+`rust-fs-ntfs` `origin/main` at `034fadf5` (the 4096 MiB / 2 CPU round 2 cell
+used the newest `rust-fs-ntfs` `origin/main` at `e62e71f1`) and
+`xfs-win-driver` `origin/main` at `dcab2ae`. The `xfs-matrix-images` artifact
+was downloaded from xfs-win-driver CI run 52937496606 (artifact 18318531066).
 
 Only the rust-fs-ntfs workloads ran in this pass. The xfs-win-driver WinFsp
 workload could not build in the homelab base: `winfsp-sys` runs bindgen and the
@@ -35,8 +38,9 @@ A candidate default is acceptable only when every scenario passes and no
 workload's median wall time is more than **25%** slower than the same workload
 at 4096 MiB / 4 CPUs in the same sweep. That threshold is recorded now and is
 not yet applied: the 2048 MiB cells, the 4096 MiB / 4 CPU repeat and the xfs
-workload are still incomplete, and the 3072 MiB / 4 CPU cell has one clean
-round and one failed round.
+workload are still incomplete, the 3072 MiB / 4 CPU cell has one clean round
+and one failed round, and the 4096 MiB / 2 CPU repeat passed under host
+contention that inflated its timings.
 
 ## What was run
 
@@ -85,6 +89,7 @@ records:
 | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- | --- |
 | 3072 | 4 | 1 | tiny 1/1 passed; smoke 5/5 passed | 84.3 | 1402 | 363.5 | 5/5 passed | 2454 | 2307 | 0 | 13.15/15.79/21.02 -> 20.42/15.60/18.41 -> 24.34/17.00/18.77 | 2 |
 | 3072 | 4 | 2 | tiny 1/1 passed; smoke 3/5 (2 ship-to-vm failures) | 92.4 | 1339 | 330.8 | exit 101, 3/5 | 2571 | 2423 | 3923 | 24.34/17.00/18.77 -> 8.43/13.96/16.97 -> 8.90/13.73/16.83 | 2 |
+| 4096 | 2 | 2 | tiny 1/1 passed; smoke 5/5 passed | 126.5 | 1815 | 583.6 | 5/5 passed | 2493 | 2343 | 0 | 4.44/8.14/10.95 -> 15.39/16.54/14.86 -> 17.35/16.96/15.03 | 2 |
 
 The first attempt at 3072 MiB / 4 CPUs round 1 was interrupted by an SSH
 banner timeout during the smoke `scp` upload (boot 37.9 s, tiny 1/1 passed in
@@ -103,15 +108,29 @@ commit 2423 MiB against 3065 MiB visible), unlike both rounds at 2 CPUs and
 round 1 at 4 CPUs. This cell therefore has one clean pass and one failed
 round, so 3072 MiB / 4 CPUs does not qualify as failure-free.
 
+The 4096 MiB / 2 CPU round 2 run booted in 35.5 s and passed all 6 scenarios,
+but another 4 CPU Windows VM (`pid 1670559`, outside this sweep's earlier
+processes) was running on the host throughout, with host load rising from
+4.44/8.14/10.95 to 17.35/16.96/15.03. Its smoke wall time was 583.6 s against
+143.3 s in round 1, and its tiny wall time 126.5 s against 43.3 s, so the cell
+is a pass but its timing cannot be compared with the quieter round 1; the
+script was stopped after this cell completed to keep the pass bounded, so its
+closing `Base unchanged` print was not reached (each instance still ran on a
+throwaway overlay of the read-only base and shut down cleanly).
+
 The older 2026-11-03 rows (macOS host, all three workloads) are in
 [2026-11-03/results.json](../vm-size-2026-11-03/results.json) and summarised in
 [2026-11-03/README.md](../vm-size-2026-11-03/README.md).
 
 ## Remaining
 
-- 2048 MiB, 2 and 4 CPUs, two rounds each (the 2026-11-03 round 1 is the only
-  2048 MiB / 2 CPU run; it paged out and was slow).
-- 4096 MiB, 2 and 4 CPUs, round 2.
+- 2048 MiB, 2 CPUs, round 2 (the 2026-11-03 round 1 is the only 2048 MiB / 2
+  CPU run; it paged out and was slow).
+- 2048 MiB, 4 CPUs, rounds 1 and 2.
+- 3072 MiB, 4 CPUs confirmation after the round 2 ship-to-vm failures.
+- 4096 MiB, 4 CPUs, round 2.
+- A quieter-host repeat of 4096 MiB / 2 CPUs round 2 if its timings are to be
+  used against the 25% threshold.
 - xfs-win-driver `win-mount` on every cell: needs LLVM/libclang and the four
   sibling crates in the guest base (or shipped with the consumer tree), or a
   base provisioned with them. The images are already available from the CI

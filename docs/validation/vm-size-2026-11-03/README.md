@@ -8,10 +8,11 @@ are still 4096 MiB and 2 CPUs.
 
 **Not finished, so the defaults stay at 4096 MiB and 2 CPUs.** Only 3072 MiB
 with 2 CPUs has two complete runs here; the 2026-12-31 homelab pass added a
-clean round 1 and a failed round 2 at 3072 MiB / 4 CPUs. Other workers held the
-two VM slots this host allows for much of the time, and the host's load then
-made a further run unusable. The runs still owed are listed under
-[Remaining runs](#remaining-runs).
+clean round 1 and a failed round 2 at 3072 MiB / 4 CPUs, and a passing 4096 MiB
+/ 2 CPU round 2 measured beside another 4 CPU Windows VM (so its timings are
+inflated). Other workers held the two VM slots this host allows for much of the
+time, and the host's load then made a further run unusable. The runs still owed
+are listed under [Remaining runs](#remaining-runs).
 
 What the runs so far show, each with the limits named:
 
@@ -80,10 +81,9 @@ start.
 - 2048 MiB, 2 CPUs, round 2
 - 2048 MiB, 4 CPUs, round 1
 - 2048 MiB, 4 CPUs, round 2
-- 3072 MiB, 4 CPUs, round 1
-- 3072 MiB, 4 CPUs, round 2
-- 4096 MiB, 2 CPUs, round 2
+- 3072 MiB, 4 CPUs confirmation (round 2 failed two ship-to-vm steps)
 - 4096 MiB, 4 CPUs, round 2
+- 4096 MiB, 2 CPUs, round 2 on a quiet host if its timings are used
 
 From a checkout of this tree, with the two consumers beside a harness checkout,
 each with a `.test-env` naming `VM_HOST=fswth-local`, an empty `SSH_KEY` and its
