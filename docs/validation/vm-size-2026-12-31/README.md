@@ -11,7 +11,9 @@ The interrupted 3072 MiB / 4 CPU round 1 record was replaced by a complete
 rerun and round 2 was run as well: round 1 passed, round 2 failed two of five
 smoke scenarios at `ship-to-vm` while the guest paged out (see Results). A
 later 4096 MiB / 2 CPU round 2 cell passed all 6 scenarios, but on a contended
-host beside another Win32 VM, so its wall times are not comparable with round 1.
+host beside another Windows VM, so its wall times are not comparable with round
+1. A 2048 MiB / 4 CPU round 1 cell then passed all 6 scenarios on a much
+quieter host, though the guest paged out heavily.
 
 This pass ran on the homelab Linux x86_64 KVM host (Ryzen 9 9950X, 32 logical
 CPUs, ~29 GiB RAM) against the provisioned x64 Windows base at
@@ -20,9 +22,10 @@ x86_64-pc-windows-msvc, WinFsp installed, `rust-img-vhd.exe` present). The base
 was unchanged after the runs (`Base unchanged` in the sweep output).
 
 The sweep used `fs-windows-test-harness` `origin/main` at `7657794`,
-`rust-fs-ntfs` `origin/main` at `034fadf5` (the 4096 MiB / 2 CPU round 2 cell
-used the newest `rust-fs-ntfs` `origin/main` at `e62e71f1`) and
-`xfs-win-driver` `origin/main` at `dcab2ae`. The `xfs-matrix-images` artifact
+`rust-fs-ntfs` `origin/main` at `034fadf5` (the 4096 MiB / 2 CPU round 2 and
+2048 MiB / 4 CPU round 1 cells used the newest `rust-fs-ntfs` `origin/main` at
+`e62e71f1` at run time) and `xfs-win-driver` `origin/main` at `dcab2ae`. The
+2048 MiB / 4 CPU round 1 cell ran under QEMU 10.0.13 on the homelab. The `xfs-matrix-images` artifact
 was downloaded from xfs-win-driver CI run 52937496606 (artifact 18318531066).
 
 Only the rust-fs-ntfs workloads ran in this pass. The xfs-win-driver WinFsp
@@ -37,10 +40,11 @@ The 2026-11-03 records include the xfs workload; the new records here do not.
 A candidate default is acceptable only when every scenario passes and no
 workload's median wall time is more than **25%** slower than the same workload
 at 4096 MiB / 4 CPUs in the same sweep. That threshold is recorded now and is
-not yet applied: the 2048 MiB cells, the 4096 MiB / 4 CPU repeat and the xfs
-workload are still incomplete, the 3072 MiB / 4 CPU cell has one clean round
-and one failed round, and the 4096 MiB / 2 CPU repeat passed under host
-contention that inflated its timings.
+not yet applied: the remaining 2048 MiB cells, the 4096 MiB / 4 CPU repeat and
+the xfs workload are still incomplete, the 3072 MiB / 4 CPU cell has one clean
+round and one failed round, the 4096 MiB / 2 CPU repeat passed under host
+contention that inflated its timings, and the 2048 MiB / 4 CPU round 1 passed
+while paging out heavily.
 
 ## What was run
 
@@ -90,6 +94,7 @@ records:
 | 3072 | 4 | 1 | tiny 1/1 passed; smoke 5/5 passed | 84.3 | 1402 | 363.5 | 5/5 passed | 2454 | 2307 | 0 | 13.15/15.79/21.02 -> 20.42/15.60/18.41 -> 24.34/17.00/18.77 | 2 |
 | 3072 | 4 | 2 | tiny 1/1 passed; smoke 3/5 (2 ship-to-vm failures) | 92.4 | 1339 | 330.8 | exit 101, 3/5 | 2571 | 2423 | 3923 | 24.34/17.00/18.77 -> 8.43/13.96/16.97 -> 8.90/13.73/16.83 | 2 |
 | 4096 | 2 | 2 | tiny 1/1 passed; smoke 5/5 passed | 126.5 | 1815 | 583.6 | 5/5 passed | 2493 | 2343 | 0 | 4.44/8.14/10.95 -> 15.39/16.54/14.86 -> 17.35/16.96/15.03 | 2 |
+| 2048 | 4 | 1 | tiny 1/1 passed; smoke 5/5 passed | 80.8 | 1171 | 353.2 | 5/5 passed | 1987 | 2494 | 2938 | 3.27/9.73/12.46 -> 5.07/8.83/11.12 -> 4.76/8.63/11.03 | 1 |
 
 The first attempt at 3072 MiB / 4 CPUs round 1 was interrupted by an SSH
 banner timeout during the smoke `scp` upload (boot 37.9 s, tiny 1/1 passed in
@@ -118,6 +123,16 @@ script was stopped after this cell completed to keep the pass bounded, so its
 closing `Base unchanged` print was not reached (each instance still ran on a
 throwaway overlay of the read-only base and shut down cleanly).
 
+The 2048 MiB / 4 CPU round 1 run booted in 13.9 s at 2041 MiB visible / 4
+CPUs and passed all 6 scenarios (tiny 1/1, wall 80.8 s / runner 39.25 s / peak
+1171 MiB; smoke 5/5, wall 353.2 s / runner 309.89 s; scenarios 148.4, 309.9,
+105.3, 90.9 and 194.6 s). The guest paged out heavily: peak commit 2494 MiB
+against 2041 MiB visible, minimum available 54 MiB, peak 2938 pages out/s and
+279643 pages in/s, so it passed but the guest had almost no free memory. Host
+load was 3.27/9.73/12.46 -> 5.07/8.83/11.12 -> 4.76/8.63/11.03 on 32 CPUs,
+with one other QEMU VM at the start (`pid 3054838`) and four QEMU processes
+listed at the end; the script reached its closing `Base unchanged` print.
+
 The older 2026-11-03 rows (macOS host, all three workloads) are in
 [2026-11-03/results.json](../vm-size-2026-11-03/results.json) and summarised in
 [2026-11-03/README.md](../vm-size-2026-11-03/README.md).
@@ -126,7 +141,7 @@ The older 2026-11-03 rows (macOS host, all three workloads) are in
 
 - 2048 MiB, 2 CPUs, round 2 (the 2026-11-03 round 1 is the only 2048 MiB / 2
   CPU run; it paged out and was slow).
-- 2048 MiB, 4 CPUs, rounds 1 and 2.
+- 2048 MiB, 4 CPUs, round 2 (round 1 passed all 6 scenarios but paged out).
 - 3072 MiB, 4 CPUs confirmation after the round 2 ship-to-vm failures.
 - 4096 MiB, 4 CPUs, round 2.
 - A quieter-host repeat of 4096 MiB / 2 CPUs round 2 if its timings are to be
