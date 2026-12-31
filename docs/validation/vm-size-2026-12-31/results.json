@@ -2020,5 +2020,185 @@
       "available_gib": 2.11,
       "swap_free_gib": 52.99
     }
+  },
+  {
+    "waited_for_slot_seconds": 0,
+    "memory_mib": 4096,
+    "cpus": 4,
+    "round": 2,
+    "other_vms_before": [
+      {
+        "pid": 1185334,
+        "memory": null
+      },
+      {
+        "pid": 1205474,
+        "memory": null
+      },
+      {
+        "pid": 1215095,
+        "memory": null
+      },
+      {
+        "pid": 1215097,
+        "memory": null
+      }
+    ],
+    "host_before": {
+      "load_1": 19.94,
+      "load_5": 17.31,
+      "load_15": 21.86,
+      "cpus": 32,
+      "free_gib": 1.34,
+      "inactive_gib": 6.33,
+      "available_gib": 6.35,
+      "swap_free_gib": 58.3
+    },
+    "started_utc": "2026-12-31T20:52:37Z",
+    "boot_seconds": 82.4,
+    "guest_tools": [
+      "cargo=C:\\Users\\fswth\\.cargo\\bin\\cargo.exe",
+      "rustc=C:\\Users\\fswth\\.cargo\\bin\\rustc.exe",
+      "rust-img-vhd=C:\\Users\\fswth\\.cargo\\bin\\rust-img-vhd.exe",
+      "git=C:\\Program",
+      "Files\\Git\\cmd\\git.exe",
+      "clang="
+    ],
+    "matrix": [
+      {
+        "consumer": "rust-fs-ntfs",
+        "filter": "mac-format-tiny-32mib",
+        "exit": 0,
+        "wall_seconds": 113.2,
+        "runner_seconds": 64.94,
+        "cargo_finished": [
+          "1.15s"
+        ],
+        "epoch": [
+          1798750447,
+          1798750560
+        ],
+        "scenarios": [
+          {
+            "name": "mac-format-tiny-32mib",
+            "status": "passed",
+            "seconds": 64.9,
+            "error": ""
+          }
+        ],
+        "guest": {
+          "samples": 43,
+          "guest_total_mib": 4089,
+          "guest_cpus": 4,
+          "peak_used_mib": 1576,
+          "min_available_mib": 2513,
+          "peak_commit_mib": 1481,
+          "pages_in_per_sec_peak": 10931,
+          "pages_in_per_sec_mean": 840.4,
+          "pages_out_per_sec_peak": 0,
+          "cpu_percent_mean": 26.8
+        }
+      },
+      {
+        "consumer": "rust-fs-ntfs",
+        "filter": "smoke",
+        "exit": 0,
+        "wall_seconds": 674.3,
+        "runner_seconds": 593.15,
+        "cargo_finished": [
+          "1.85s"
+        ],
+        "epoch": [
+          1798750560,
+          1798751235
+        ],
+        "scenarios": [
+          {
+            "name": "mac-format-basic-256mib",
+            "status": "passed",
+            "seconds": 323.7,
+            "error": ""
+          },
+          {
+            "name": "mac-format-mac-write-win-repeat-mount-3-win-chkdsk",
+            "status": "passed",
+            "seconds": 528.1,
+            "error": ""
+          },
+          {
+            "name": "mac-format-mkdir-set-dirty-win-chkdsk",
+            "status": "passed",
+            "seconds": 323.2,
+            "error": ""
+          },
+          {
+            "name": "mac-format-tiny-32mib",
+            "status": "passed",
+            "seconds": 264.3,
+            "error": ""
+          },
+          {
+            "name": "mac-format-win-write-many-win-delete-half-win-chkdsk",
+            "status": "passed",
+            "seconds": 328.7,
+            "error": ""
+          }
+        ],
+        "guest": {
+          "samples": 195,
+          "guest_total_mib": 4089,
+          "guest_cpus": 4,
+          "peak_used_mib": 2541,
+          "min_available_mib": 1548,
+          "peak_commit_mib": 2572,
+          "pages_in_per_sec_peak": 237679,
+          "pages_in_per_sec_mean": 3575.1,
+          "pages_out_per_sec_peak": 0,
+          "cpu_percent_mean": 56.7
+        }
+      }
+    ],
+    "host_during": {
+      "load_1": 17.93,
+      "load_5": 23.3,
+      "load_15": 24.02,
+      "cpus": 32,
+      "free_gib": 2.53,
+      "inactive_gib": 6.15,
+      "available_gib": 7.78,
+      "swap_free_gib": 58.22
+    },
+    "other_vms_after": [
+      {
+        "pid": 1205474,
+        "memory": null
+      },
+      {
+        "pid": 1224256,
+        "memory": null
+      }
+    ],
+    "guest": {
+      "samples": 237,
+      "guest_total_mib": 4089,
+      "guest_cpus": 4,
+      "peak_used_mib": 2541,
+      "min_available_mib": 1548,
+      "peak_commit_mib": 2572,
+      "pages_in_per_sec_peak": 237679,
+      "pages_in_per_sec_mean": 3094.0,
+      "pages_out_per_sec_peak": 0,
+      "cpu_percent_mean": 51.5
+    },
+    "host_after": {
+      "load_1": 18.12,
+      "load_5": 22.55,
+      "load_15": 23.73,
+      "cpus": 32,
+      "free_gib": 3.89,
+      "inactive_gib": 7.21,
+      "available_gib": 10.25,
+      "swap_free_gib": 58.72
+    }
   }
 ]

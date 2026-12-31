@@ -23,7 +23,9 @@ cell then passed all 6 scenarios but on an even more contended host (load
 43.34 -> 46.69 -> 58.73 on 32 CPUs, three other QEMU VMs, three more at the
 end): boot took 184.2 s, tiny 682.1 s wall, smoke 1314.6 s wall, and the guest
 paged out heavily (peak 8962 pages out/s), so its timings are not comparable
-with round 1 either.
+with round 1 either. A 4096 MiB / 4 CPU round 2 cell then passed all 6
+scenarios, but on a host whose load was 18-24 on 32 CPUs beside other QEMU
+VMs, so its wall times are inflated against round 1 as well.
 
 This pass ran on the homelab Linux x86_64 KVM host (Ryzen 9 9950X, 32 logical
 CPUs, ~29 GiB RAM) against the provisioned x64 Windows base at
@@ -35,10 +37,10 @@ The sweep used `fs-windows-test-harness` `origin/main` at `7657794`,
 `rust-fs-ntfs` `origin/main` at `034fadf5` (the 4096 MiB / 2 CPU round 2,
 2048 MiB / 4 CPU round 1 and 2048 MiB / 2 CPU round 2 cells used the newest
 `rust-fs-ntfs` `origin/main` at `e62e71f1` at run time, and the 2048 MiB / 4
-CPU round 2 cell used the newest `origin/main` at `d1e885ef`) and
-`xfs-win-driver` `origin/main` at `dcab2ae`. The 2048 MiB / 4 CPU round 1,
-2048 MiB / 2 CPU round 2 and 2048 MiB / 4 CPU round 2 cells ran under QEMU
-10.0.13 on the homelab. The `xfs-matrix-images` artifact
+CPU round 2 and 4096 MiB / 4 CPU round 2 cells used the newest `origin/main`
+at `d1e885ef`) and `xfs-win-driver` `origin/main` at `dcab2ae`. The 2048 MiB /
+4 CPU round 1, 2048 MiB / 2 CPU round 2, 2048 MiB / 4 CPU round 2 and
+4096 MiB / 4 CPU round 2 cells ran under QEMU 10.0.13 on the homelab. The `xfs-matrix-images` artifact
 was downloaded from xfs-win-driver CI run 52937496606 (artifact 18318531066).
 
 Only the rust-fs-ntfs workloads ran in this pass. The xfs-win-driver WinFsp
@@ -53,10 +55,10 @@ The 2026-11-03 records include the xfs workload; the new records here do not.
 A candidate default is acceptable only when every scenario passes and no
 workload's median wall time is more than **25%** slower than the same workload
 at 4096 MiB / 4 CPUs in the same sweep. That threshold is recorded now and is
-not yet applied: the 2048 MiB / 2 CPU cell, the 4096 MiB / 4 CPU repeat and
-the xfs workload are still incomplete, the 3072 MiB / 4 CPU cell has one clean
-round and one failed round, the 4096 MiB / 2 CPU repeat passed under host
-contention that inflated its timings, the 2048 MiB / 4 CPU round 1 passed
+not yet applied: the 2048 MiB / 2 CPU cell and the xfs workload are still
+incomplete, the 3072 MiB / 4 CPU cell has one clean round and one failed round,
+the 4096 MiB / 2 CPU and 4096 MiB / 4 CPU round 2 cells passed under host
+contention that inflated their timings, the 2048 MiB / 4 CPU round 1 passed
 while paging out heavily and round 2 passed only on a host loaded above its
 CPU count, and the 2048 MiB / 2 CPU round 2 has only its tiny scenario measured
 because host contention stopped the smoke preflight.
@@ -112,6 +114,7 @@ records:
 | 2048 | 4 | 1 | tiny 1/1 passed; smoke 5/5 passed | 80.8 | 1171 | 353.2 | 5/5 passed | 1987 | 2494 | 2938 | 3.27/9.73/12.46 -> 5.07/8.83/11.12 -> 4.76/8.63/11.03 | 1 |
 | 2048 | 2 | 2 | tiny 1/1 passed; smoke aborted at preflight (SSH banner timeout) | 430.1 | 1493 | 11.4 | exit 2, 0/0 | 1498 | 2219 | 1493 | 26.82/20.18/16.71 -> 31.48/32.90/25.18 -> 36.82/32.86/27.06 | 3 |
 | 2048 | 4 | 2 | tiny 1/1 passed; smoke 5/5 passed | 682.1 | 1062 | 1314.6 | 5/5 passed | 1982 | 2555 | 8962 | 43.34/37.46/34.60 -> 46.69/47.86/46.95 -> 58.73/49.93/47.66 | 3 |
+| 4096 | 4 | 2 | tiny 1/1 passed; smoke 5/5 passed | 113.2 | 1576 | 674.3 | 5/5 passed | 2541 | 2572 | 0 | 19.94/17.31/21.86 -> 17.93/23.30/24.02 -> 18.12/22.55/23.73 | 4 |
 
 The first attempt at 3072 MiB / 4 CPUs round 1 was interrupted by an SSH
 banner timeout during the smoke `scp` upload (boot 37.9 s, tiny 1/1 passed in
@@ -178,13 +181,27 @@ quiet-host repeat would be needed before using them against the 25% threshold.
 The base hashes were unchanged (`Base unchanged`), and the VM shut down
 cleanly.
 
-A 4096 MiB / 4 CPU round 2 attempt started on the same homelab host during
-heavy contention (load rising to 66.44 on 32 CPUs, four QEMU processes
+An earlier 4096 MiB / 4 CPU round 2 attempt started on the same homelab host
+during heavy contention (load rising to 66.44 on 32 CPUs, four QEMU processes
 running). It booted in 88.3 s and then the guest-tools status query timed out
 over SSH after 120 s, before either workload started; no scenario ran, the VM
 shut down cleanly, the base hashes were unchanged (`Base unchanged`), and the
-empty record was removed from `results.json` so the cell still resumes as
+empty record was removed from `results.json` so the cell resumed as
 unmeasured.
+
+The completed 4096 MiB / 4 CPU round 2 run then booted in 82.4 s at 4089 MiB
+visible / 4 CPUs and passed all 6 scenarios: tiny 1/1 (wall 113.2 s / runner
+64.94 s / peak 1576 MiB) and smoke 5/5 (wall 674.3 s / runner 593.15 s;
+scenarios 323.7, 528.1, 323.2, 264.3 and 328.7 s). Guest peak was 2541 MiB,
+commit 2572 MiB, minimum available 1548 MiB, pages out/s 0, CPU mean 51.5%.
+The host was still contended: load was 19.94/17.31/21.86 -> 17.93/23.30/24.02
+-> 18.12/22.55/23.73 on 32 CPUs, with four entries in `other_vms_before`
+(`pids 1185334, 1205474, 1215095, 1215097`, one of them defunct, including a
+2 CPU Linux guest and another Windows VM), so boot, tiny and smoke took 82.4,
+113.2 and 674.3 s against 28.9, 46.7 and 231.6 s in the 2026-11-03 round 1.
+The cell is a complete pass but its timings are inflated; it needs a
+quieter-host repeat before being used against the 25% threshold. The base
+hashes were unchanged (`Base unchanged`), and the VM shut down cleanly.
 
 The older 2026-11-03 rows (macOS host, all three workloads) are in
 [2026-11-03/results.json](../vm-size-2026-11-03/results.json) and summarised in
@@ -200,9 +217,10 @@ The older 2026-11-03 rows (macOS host, all three workloads) are in
   passed while paging out heavily and round 2 passed while host load was
   43-59 on 32 CPUs, with the guest paging out heavily).
 - 3072 MiB, 4 CPUs confirmation after the round 2 ship-to-vm failures.
-- 4096 MiB, 4 CPUs, round 2 (the 2026-12-31 attempt booted in 88.3 s but
-  timed out on the guest-tools SSH query after 120 s under host load 66.44
-  and four QEMU processes, before any workload started).
+- A quieter-host repeat of 4096 MiB / 4 CPUs round 2 if its timings are used
+  against the 25% threshold (it passed all 6 scenarios under host load 18-24
+  on 32 CPUs and other QEMU VMs, with boot 82.4 s against 28.9 s and smoke
+  674.3 s against 231.6 s in the 2026-11-03 round 1).
 - A quieter-host repeat of 4096 MiB / 2 CPUs round 2 if its timings are to be
   used against the 25% threshold.
 - xfs-win-driver `win-mount` on every cell: needs LLVM/libclang and the four
